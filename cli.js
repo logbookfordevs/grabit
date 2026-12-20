@@ -142,10 +142,10 @@ function openFolder(dir) {
 
 function printHelp() {
   process.stdout.write(
-    `${theme.title("ytmp3")}\n` +
+    `${theme.title("grabit")}\n` +
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
-      "Usage: ytmp3 <URL> [--video] [-o OUTPUT_DIR] [--cookies-from-browser NAME] [--playlist] [--no-open]\n" +
-      "       ytmp3 --interactive\n" +
+      "Usage: grabit <URL> [--video] [-o OUTPUT_DIR] [--cookies-from-browser NAME] [--playlist] [--no-open]\n" +
+      "       grabit --interactive\n" +
       "\n" +
       "Options:\n" +
       "  -i, --interactive  Start a guided download flow\n" +
@@ -234,7 +234,7 @@ async function promptForDownload(args) {
   }
 
   process.stdout.write(
-    `\n${theme.title("ytmp3 guided setup")}\n` +
+    `\n${theme.title("grabit guided setup")}\n` +
       `${theme.caption("Charting the cleanest path from link to audio or video.")}\n\n`
   );
 

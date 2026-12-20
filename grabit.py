@@ -22,7 +22,7 @@ def run(cmd: list[str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="ytmp3",
+        prog="grabit",
         description="Download audio from a YouTube link and extract MP3 using yt-dlp.",
     )
     parser.add_argument("url", help="YouTube video URL")

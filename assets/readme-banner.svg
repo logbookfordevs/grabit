@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-labelledby="title desc">
-  <title id="title">ytmp3 — Links in. Files out.</title>
+  <title id="title">grabit — Links in. Files out.</title>
   <desc id="desc">A small ferry carries MP3 and video files across a nautical chart to Downloads. One file says, “I used to be a URL.”</desc>
   <defs>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
@@ -20,12 +20,12 @@
       <text x="662" y="65">THE FILE FERRY</text>
     </g>
     <circle cx="1209" cy="59" r="5" fill="#b88a3d"/>
-    <text x="54" y="167" fill="#173234" font-size="88" font-weight="800" letter-spacing="-5">ytmp3<tspan fill="#a94b32">.</tspan></text>
+    <text x="54" y="167" fill="#173234" font-size="88" font-weight="800" letter-spacing="-5">grabit<tspan fill="#a94b32">.</tspan></text>
     <text x="58" y="222" fill="#261b16" font-size="34" font-weight="600" letter-spacing="-1">Links in. Files out.</text>
     <text x="58" y="262" fill="#715b4d" font-family="Literata, Georgia, serif" font-size="21">Give your favorite tabs a life offline.</text>
 
     <rect x="58" y="295" width="505" height="56" rx="8" fill="#173234"/>
-    <text x="80" y="330" fill="#f4efde" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="19"><tspan fill="#b88a3d">$ </tspan>ytmp3 &quot;URL&quot; --video</text>
+    <text x="80" y="330" fill="#f4efde" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="19"><tspan fill="#b88a3d">$ </tspan>grabit &quot;URL&quot; --video</text>
     <text x="58" y="386" fill="#715b4d" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="13" letter-spacing="1">AUDIO + VIDEO  /  DESTINATION: ~/Downloads</text>
 
     <path d="M675 302C718 276 762 323 807 304S905 279 957 301S1068 329 1130 299S1200 291 1232 305V403H654V324Z" fill="#173234"/>

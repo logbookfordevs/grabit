@@ -1,8 +1,9 @@
 {
-  "name": "ytmp3",
+  "name": "grabit",
   "version": "0.1.0",
-  "description": "Lightweight CLI wrapper around yt-dlp to extract MP3",
+  "description": "Friendly yt-dlp wrapper that grabs audio or video from a link",
   "bin": {
+    "grabit": "./cli.js",
     "ytmp3": "./cli.js"
   },
   "scripts": {

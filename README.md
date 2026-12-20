@@ -1,6 +1,6 @@
-![ytmp3 — Links in. Files out. A file ferry delivers audio and video to Downloads; an MP3 passenger says, “I used to be a URL.”](assets/readme-banner.svg)
+![grabit — Links in. Files out. A file ferry delivers audio and video to Downloads; an MP3 passenger says, “I used to be a URL.”](assets/readme-banner.svg)
 
-# ytmp3
+# grabit
 
 Friendly CLI wrapper around `yt-dlp` to extract MP3 or download videos from YouTube, X, and other sites supported by yt-dlp.
 
@@ -44,14 +44,16 @@ Run this once from the project folder:
 npm link
 ```
 
-You can then use `ytmp3` from any directory in your terminal:
+You can then use `grabit` from any directory in your terminal:
 
 ```bash
-ytmp3                         # Guided flow
-ytmp3 "https://www.youtube.com/watch?v=VIDEO_ID"  # MP3
-ytmp3 "https://x.com/jh3yy/status/2102885700979048558/video/1" --video
-ytmp3 "URL" --video -o .       # Save to the current directory instead
+grabit                         # Guided flow
+grabit "https://www.youtube.com/watch?v=VIDEO_ID"  # MP3
+grabit "https://x.com/jh3yy/status/2102885700979048558/video/1" --video
+grabit "URL" --video -o .       # Save to the current directory instead
 ```
+
+`ytmp3` still works as an alias for `grabit`.
 
 Downloads save to `~/Downloads` by default. Use `-o` to choose another existing
 directory.
