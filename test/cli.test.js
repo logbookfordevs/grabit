@@ -6,31 +6,102 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 const { buildYtDlpArgs, explainFailure, formatSummary, getOpenCommand, parseArgs, parseSection, theme } = require("../cli");
+const { pickCaptions } = require("../lib/transcript");
 
 const CLI = path.join(__dirname, "..", "cli.js");
 
-function withFakeYtDlp(script, run) {
+const FAKE_YTDLP = `#!/usr/bin/env node
+const fs = require("fs");
+const argv = process.argv.slice(2);
+if (argv[0] === "--version") process.exit(0);
+const cfg = JSON.parse(process.env.FAKE_YTDLP || "{}");
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + "\\n");
+if (cfg.stderr) process.stderr.write(cfg.stderr);
+if (cfg.exit) process.exit(cfg.exit);
+if (argv.includes("-J")) { process.stdout.write(JSON.stringify(cfg.meta || {})); process.exit(0); }
+const subtitle = argv.find((arg) => arg.startsWith("subtitle:"));
+if (subtitle && cfg.captions) {
+  const lang = argv[argv.indexOf("--sub-langs") + 1];
+  fs.writeFileSync(subtitle.slice("subtitle:".length).replace("%(ext)s", lang + ".srt"), cfg.captions);
+}
+if (!argv.includes("--skip-download") && cfg.media) {
+  if (cfg.media.from) fs.copyFileSync(cfg.media.from, cfg.media.to); else fs.writeFileSync(cfg.media.to, "mp3");
+  const i = argv.indexOf("--print-to-file");
+  if (i !== -1) fs.appendFileSync(argv[i + 2], JSON.stringify({ ...cfg.info, filepath: cfg.media.to }) + "\\n");
+}
+`;
+
+const FAKE_WHISPER = `#!/usr/bin/env node
+const fs = require("fs");
+const argv = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(["whisper-cli", ...argv]) + "\\n");
+fs.writeFileSync(argv[argv.indexOf("-of") + 1] + ".srt", "1\\n00:00:01,000 --> 00:00:02,000\\nhello from whisper\\n");
+`;
+
+function hasFfmpeg() {
+  return spawnSync("ffmpeg", ["-version"]).status === 0;
+}
+
+function makeRamp(file) {
+  const ramp = "color=black:s=64x48:r=10:d=4,geq=lum='T*55':cb=128:cr=128";
+  const res = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", ramp, "-f", "lavfi", "-i", "sine=d=4", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", file]);
+  assert.equal(res.status, 0, String(res.stderr));
+  return file;
+}
+
+function meanLuma(jpg) {
+  const res = spawnSync("ffmpeg", ["-v", "info", "-i", jpg, "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"], { encoding: "utf8" });
+  return Number(/YAVG=([\d.]+)/.exec(res.stderr)[1]);
+}
+
+function stillAt(video, seconds, jpg) {
+  spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", String(seconds), "-i", video, "-frames:v", "1", "-q:v", "3", jpg]);
+  return jpg;
+}
+
+function withSandbox(fake, run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabit-test-"));
   const bin = path.join(dir, "bin");
   const out = path.join(dir, "out");
+  const log = path.join(dir, "calls.log");
+  const model = path.join(dir, "ggml-test.bin");
   fs.mkdirSync(bin);
   fs.mkdirSync(out);
-  fs.writeFileSync(path.join(bin, "ffprobe"), `#!/bin/sh\necho 7.000000\n`, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "yt-dlp"), `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\necho "$@" > "${dir}/args"\n${script}\n`, { mode: 0o755 });
+  fs.writeFileSync(model, "");
+  fs.writeFileSync(path.join(bin, "yt-dlp"), FAKE_YTDLP, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "whisper-cli"), FAKE_WHISPER, { mode: 0o755 });
+  if (fake.stubProbe) {
+    fs.writeFileSync(path.join(bin, "ffprobe"), "#!/bin/sh\necho 7.000000\n", { mode: 0o755 });
+  }
+
+  const resolve = (value) => JSON.parse(JSON.stringify(value).replaceAll("$OUT", out).replaceAll("$DIR", dir));
   try {
     return run({
+      dir,
       out,
-      args: () => fs.readFileSync(path.join(dir, "args"), "utf8").trim(),
+      calls: () => fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)),
       grabit: (...argv) =>
         spawnSync(process.execPath, [CLI, ...argv], {
           encoding: "utf8",
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, OUT: out },
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            FAKE_YTDLP: JSON.stringify(resolve(fake)),
+            FAKE_LOG: log,
+            GRABIT_WHISPER_MODEL: model,
+          },
         }),
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const SONG = {
+  stubProbe: true,
+  media: { to: "$OUT/Song.mp3" },
+  info: { id: "abc", title: "Song", duration: 19, webpage_url: "https://youtu.be/abc", extractor: "youtube" },
+};
 
 test("parseArgs keeps the existing direct URL flow", () => {
   const args = parseArgs([
@@ -57,6 +128,10 @@ test("parseArgs keeps the existing direct URL flow", () => {
     open: null,
     passthrough: [],
     section: null,
+    transcript: false,
+    captionsOnly: false,
+    frames: null,
+    lang: null,
   });
 });
 
@@ -160,23 +235,20 @@ test("theme can render plain output when color is disabled", () => {
 });
 
 test("--json prints only a JSON result with the downloaded file", () => {
-  withFakeYtDlp(
-    `printf 'mp3' > "$OUT/Song.mp3"\necho '{"id":"abc","title":"Song","duration":19,"webpage_url":"https://youtu.be/abc","extractor":"youtube","filepath":"'"$OUT"'/Song.mp3"}'`,
-    ({ out, grabit }) => {
-      const res = grabit("https://youtu.be/abc", "-o", out, "--json");
+  withSandbox(SONG, ({ out, grabit }) => {
+    const res = grabit("https://youtu.be/abc", "-o", out, "--json");
 
-      assert.equal(res.status, 0);
-      assert.deepEqual(JSON.parse(res.stdout), {
-        ok: true,
-        kind: "audio",
-        files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 7, source_duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
-      });
-    }
-  );
+    assert.equal(res.status, 0);
+    assert.deepEqual(JSON.parse(res.stdout), {
+      ok: true,
+      kind: "audio",
+      files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 7, source_duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
+    });
+  });
 });
 
 test("--json reports yt-dlp failures as error and hint", () => {
-  withFakeYtDlp(`echo "ERROR: [youtube] abc: HTTP Error 403: Forbidden" >&2\nexit 1`, ({ out, grabit }) => {
+  withSandbox({ stderr: "ERROR: [youtube] abc: HTTP Error 403: Forbidden\n", exit: 1 }, ({ out, grabit }) => {
     const res = grabit("https://youtu.be/abc", "-o", out, "--json");
     const result = JSON.parse(res.stdout);
 
@@ -188,17 +260,19 @@ test("--json reports yt-dlp failures as error and hint", () => {
 });
 
 test("options after -- reach yt-dlp after grabit's defaults", () => {
-  withFakeYtDlp(`echo '{"filepath":"'"$OUT"'/x.mp4"}'`, ({ out, grabit, args }) => {
+  withSandbox(SONG, ({ out, grabit, calls }) => {
     grabit("https://youtu.be/abc", "-o", out, "--video", "--json", "--", "-f", "worst", "--embed-subs");
 
-    assert.match(args(), /-o \S+%\(title\)s\.%\(ext\)s .*-f worst --embed-subs https:\/\/youtu\.be\/abc$/);
+    assert.deepEqual(calls()[0].slice(-4), ["-f", "worst", "--embed-subs", "https://youtu.be/abc"]);
   });
 });
 
 test("outside a terminal grabit hides progress and never prompts", () => {
-  withFakeYtDlp("exit 0", ({ out, grabit, args }) => {
-    assert.equal(grabit("https://youtu.be/abc", "-o", out).status, 0);
-    assert.match(args(), /--no-progress/);
+  withSandbox(SONG, ({ out, grabit, calls }) => {
+    const res = grabit("https://youtu.be/abc", "-o", out);
+    assert.equal(res.status, 0);
+    assert.ok(calls()[0].includes("--no-progress"));
+    assert.match(res.stdout, /saved: .*Song\.mp3/);
 
     const noUrl = grabit();
     assert.equal(noUrl.status, 1);
@@ -238,7 +312,7 @@ test("--section cuts precisely and names the file after the range", () => {
 });
 
 test("--json reports the requested section and rejects bad ranges as JSON", () => {
-  withFakeYtDlp(`printf 'mp3' > "$OUT/clip.mp3"\necho '{"duration":19,"filepath":"'"$OUT"'/clip.mp3"}'`, ({ out, grabit }) => {
+  withSandbox({ ...SONG, media: { to: "$OUT/clip.mp3" } }, ({ out, grabit }) => {
     const ok = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--json", "--section", "0:05-0:12").stdout);
     assert.deepEqual(ok.files[0].section, { start: 5, end: 12 });
     assert.equal(ok.files[0].duration, 7);
@@ -247,4 +321,85 @@ test("--json reports the requested section and rejects bad ranges as JSON", () =
     assert.equal(bad.status, 1);
     assert.equal(JSON.parse(bad.stdout).ok, false);
   });
+});
+
+const CAPTIONS = [
+  "1\n00:00:01,000 --> 00:00:03,000\nbefore the clip\n",
+  "2\n00:00:05,500 --> 00:00:07,000\ninside the clip\n",
+  "3\n00:00:07,000 --> 00:00:08,000\ninside the clip\n",
+  "4\n00:00:13,000 --> 00:00:14,000\nafter the clip\n",
+].join("\n");
+
+test("--captions-only saves the site's captions for the section in original time, without media", () => {
+  const fake = { meta: { id: "abc", title: "Zoo: day 1", language: "en", subtitles: { en: [{}] } }, captions: CAPTIONS };
+  withSandbox(fake, ({ out, grabit, calls }) => {
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--section", "5-12", "--json").stdout);
+
+    assert.equal(result.kind, "captions");
+    assert.deepEqual(result.files, []);
+    assert.deepEqual(result.transcript, { file: path.join(out, "Zoo_ day 1 [0m05s-0m12s].srt"), source: "captions", language: "en", cues: 1 });
+    assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:05,500 --> 00:00:08,000\ninside the clip\n");
+    assert.ok(calls()[1].includes("--skip-download"));
+  });
+});
+
+test("--captions-only explains when there are no captions to take", () => {
+  withSandbox({ meta: { id: "abc", title: "Silent", language: "en" } }, ({ out, grabit }) => {
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--json").stdout);
+
+    assert.equal(result.ok, false);
+    assert.match(result.hint, /--transcript/);
+  });
+});
+
+test("--transcript falls back to whisper and shifts its times to the original media", { skip: !hasFfmpeg() }, () => {
+  const fake = {
+    meta: { id: "abc", title: "Ramp", language: "pt", automatic_captions: { "en-orig": [{}] } },
+    media: { from: "$DIR/ramp.mp4", to: "$OUT/Ramp [0m02s-0m04s].mp4" },
+    info: { title: "Ramp", duration: 4 },
+  };
+  withSandbox(fake, ({ dir, out, grabit, calls }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--video", "--section", "2-4", "--transcript", "--json").stdout);
+
+    assert.deepEqual(result.transcript, { file: path.join(out, "Ramp [0m02s-0m04s].srt"), source: "whisper", language: "auto", cues: 1 });
+    assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:03,000 --> 00:00:04,000\nhello from whisper\n");
+    assert.ok(calls().some((call) => call[0] === "whisper-cli"));
+  });
+});
+
+test("--frames on a local file names each still by its real time in the original", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit, calls }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--video", "--section", "1-3", "--frames", "2", "--json").stdout);
+
+    assert.equal(result.files[0].file, path.join(out, "ramp [0m01s-0m03s].mp4"));
+    assert.deepEqual(
+      { count: result.frames.count, first: result.frames.first, last: result.frames.last },
+      { count: 4, first: 1, last: 2.5 }
+    );
+    for (const name of fs.readdirSync(result.frames.dir)) {
+      const time = Number(name.slice(1, -4));
+      const original = stillAt(source, time, path.join(dir, "original.jpg"));
+      assert.ok(Math.abs(meanLuma(path.join(result.frames.dir, name)) - meanLuma(original)) < 4, `${name} doesn't match the original at ${time}s`);
+    }
+    assert.throws(calls, /ENOENT/);
+  });
+});
+
+test("local inputs are validated before any work", () => {
+  withSandbox({}, ({ out, grabit }) => {
+    assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);
+    assert.match(JSON.parse(grabit(__filename, "-o", out, "--captions-only", "--json").stdout).error, /needs a link/);
+  });
+});
+
+test("pickCaptions prefers manual captions, then the original-language auto captions", () => {
+  assert.deepEqual(pickCaptions({ language: "pt", subtitles: { "pt-BR": [{}] }, automatic_captions: { "pt-orig": [{}] } }), { lang: "pt-BR", source: "captions" });
+  assert.deepEqual(pickCaptions({ automatic_captions: { "es-orig": [{}], en: [{}] } }), { lang: "es-orig", source: "auto-captions" });
+  assert.deepEqual(pickCaptions({ language: "pt", automatic_captions: { "pt-orig": [{}] } }, "en"), null);
+});
+
+test("YouTube's 'This video is unavailable' gets a hint", () => {
+  assert.match(explainFailure("ERROR: [youtube] abc: This video is unavailable\n").hint, /unavailable/);
 });

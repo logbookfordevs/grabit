@@ -2,7 +2,7 @@
 
 # grabit
 
-Friendly CLI wrapper around `yt-dlp` to extract MP3 or download videos from YouTube, X, and other sites supported by yt-dlp.
+Friendly CLI wrapper around `yt-dlp` to extract MP3 or download videos from YouTube, X, and other sites supported by yt-dlp. It can also cut a precise section, save a transcript and pull out stills, from a link or a file already on your Mac, always in the original media's time.
 
 Run it with a URL when you already know what you want, or run it with no
 arguments for a guided flow.
@@ -11,7 +11,8 @@ arguments for a guided flow.
 
 - Node 18+
 - `yt-dlp` on PATH
-- `ffmpeg` on PATH (required for audio extraction and merging separate video/audio streams)
+- `ffmpeg` on PATH (required for audio extraction, merging video and audio, sections and frames)
+- For `--transcript` without site captions: `whisper-cli` (`brew install whisper-cpp`) and a whisper.cpp model in `~/.local/share/whisper/models` (or `GRABIT_WHISPER_MODEL=/path/to/ggml-*.bin`). grabit picks the largest one there.
 
 ## Install
 
@@ -70,6 +71,10 @@ Options:
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `-o, --output` Output directory (default: `~/Downloads`)
 - `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name, so clips never collide with the full download
+- `--transcript` Save an SRT next to the media: the site's captions when they exist in the video's language, else local whisper
+- `--captions-only` Just the site's captions, no media (links only)
+- `--lang CODE` Language for captions and whisper, like `en` or `pt` (default: the video's own)
+- `--frames FPS` Save JPG stills in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
 - `--json` Print one JSON result and nothing else on stdout (see below)
 - `--cookies-from-browser` Use browser cookies to fix 403s or sign-in walls (e.g., `chrome`)
 - `--playlist` Allow playlist download (default: single item)
@@ -81,6 +86,19 @@ Options:
 Outside a terminal (scripts, agents, servers) grabit never prompts, opens no
 folder and hides the progress bar.
 
+### Links or local files
+
+Pass a file path instead of a link and grabit works on that file without
+downloading anything. With `--section` it writes the cut clip to the output
+folder (`--video` keeps the picture); without it, the source file is used as is.
+
+```bash
+grabit ~/Movies/reference.mp4 --section 1:30-1:40 --frames 12 --transcript --json
+```
+
+Transcript times and frame names always use the original media's clock: a
+cue at `00:01:32,000` is 1:32 into the source, even inside a 1:30 section.
+
 ### For scripts and agents
 
 ```bash
@@ -90,9 +108,17 @@ grabit "URL" --json
 grabit "URL" --json --section 1:00-1:30
 # files[0]: {"file":".../Song [1m00s-1m30s].mp3","duration":30,"source_duration":212,"section":{"start":60,"end":90},...}
 
+grabit "URL" --json --section 1:30-1:40 --transcript --frames 2
+# adds "transcript":{"file":".../Song [1m30s-1m40s].srt","source":"captions","language":"en","cues":4}
+#  and "frames":{"dir":".../Song [1m30s-1m40s] frames","count":20,"fps":2,"first":90,"last":99.533}
+
 grabit "URL" --json
 # {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
 ```
+
+`transcript.source` is `captions`, `auto-captions` or `whisper`. Frames are the
+first real frame in each `1/FPS` slot, so their names carry the frame's actual
+time rather than an evenly spaced guess.
 
 `duration` is the downloaded file's length; `source_duration` is the original media's.
 
@@ -100,7 +126,7 @@ Anything yt-dlp can do is still reachable through `--`:
 
 ```bash
 grabit "URL" --video --json -- -f "bv*[height<=720]+ba" --embed-subs
-grabit "URL" --json -- --write-subs --sub-langs en
+grabit "URL" --json -- --embed-thumbnail --embed-metadata
 ```
 
 Examples:
