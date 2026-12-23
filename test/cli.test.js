@@ -1,7 +1,35 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
-const { buildYtDlpArgs, formatSummary, getOpenCommand, parseArgs, theme } = require("../cli");
+const { buildYtDlpArgs, explainFailure, formatSummary, getOpenCommand, parseArgs, theme } = require("../cli");
+
+const CLI = path.join(__dirname, "..", "cli.js");
+
+function withFakeYtDlp(script, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabit-test-"));
+  const bin = path.join(dir, "bin");
+  const out = path.join(dir, "out");
+  fs.mkdirSync(bin);
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(bin, "yt-dlp"), `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\necho "$@" > "${dir}/args"\n${script}\n`, { mode: 0o755 });
+  try {
+    return run({
+      out,
+      args: () => fs.readFileSync(path.join(dir, "args"), "utf8").trim(),
+      grabit: (...argv) =>
+        spawnSync(process.execPath, [CLI, ...argv], {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, OUT: out },
+        }),
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 test("parseArgs keeps the existing direct URL flow", () => {
   const args = parseArgs([
@@ -23,7 +51,10 @@ test("parseArgs keeps the existing direct URL flow", () => {
     help: false,
     interactive: false,
     video: false,
-    open: true,
+    mp4: false,
+    json: false,
+    open: null,
+    passthrough: [],
   });
 });
 
@@ -124,4 +155,66 @@ test("formatSummary uses the Logbook-inspired CLI theme", () => {
 test("theme can render plain output when color is disabled", () => {
   assert.equal(theme.label("URL", { color: false }), "URL");
   assert.equal(theme.value("https://youtu.be/example", { color: false }), "https://youtu.be/example");
+});
+
+test("--json prints only a JSON result with the downloaded file", () => {
+  withFakeYtDlp(
+    `printf 'mp3' > "$OUT/Song.mp3"\necho '{"id":"abc","title":"Song","duration":19,"webpage_url":"https://youtu.be/abc","extractor":"youtube","filepath":"'"$OUT"'/Song.mp3"}'`,
+    ({ out, grabit }) => {
+      const res = grabit("https://youtu.be/abc", "-o", out, "--json");
+
+      assert.equal(res.status, 0);
+      assert.deepEqual(JSON.parse(res.stdout), {
+        ok: true,
+        kind: "audio",
+        files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
+      });
+    }
+  );
+});
+
+test("--json reports yt-dlp failures as error and hint", () => {
+  withFakeYtDlp(`echo "ERROR: [youtube] abc: HTTP Error 403: Forbidden" >&2\nexit 1`, ({ out, grabit }) => {
+    const res = grabit("https://youtu.be/abc", "-o", out, "--json");
+    const result = JSON.parse(res.stdout);
+
+    assert.equal(res.status, 1);
+    assert.equal(result.ok, false);
+    assert.equal(result.error, "[youtube] abc: HTTP Error 403: Forbidden");
+    assert.match(result.hint, /--cookies-from-browser/);
+  });
+});
+
+test("options after -- reach yt-dlp after grabit's defaults", () => {
+  withFakeYtDlp(`echo '{"filepath":"'"$OUT"'/x.mp4"}'`, ({ out, grabit, args }) => {
+    grabit("https://youtu.be/abc", "-o", out, "--video", "--json", "--", "-f", "worst", "--embed-subs");
+
+    assert.match(args(), /-o \S+%\(title\)s\.%\(ext\)s .*-f worst --embed-subs https:\/\/youtu\.be\/abc$/);
+  });
+});
+
+test("outside a terminal grabit hides progress and never prompts", () => {
+  withFakeYtDlp("exit 0", ({ out, grabit, args }) => {
+    assert.equal(grabit("https://youtu.be/abc", "-o", out).status, 0);
+    assert.match(args(), /--no-progress/);
+
+    const noUrl = grabit();
+    assert.equal(noUrl.status, 1);
+    assert.match(noUrl.stdout, /Usage: grabit/);
+  });
+});
+
+test("--mp4 implies video and asks for H.264/AAC in an MP4", () => {
+  const parsed = parseArgs(["node", "cli.js", "https://youtu.be/abc", "--mp4"]);
+  assert.equal(parsed.video, true);
+
+  const args = buildYtDlpArgs({ url: "https://youtu.be/abc", outputDir: "/tmp", noPlaylist: true, video: true, mp4: true });
+  assert.deepEqual(args.slice(0, 6), ["-S", "vcodec:h264,res,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4"]);
+});
+
+test("explainFailure picks the last ERROR line and a matching hint", () => {
+  const { error, hint } = explainFailure("WARNING: slow\nERROR: Unsupported URL: https://example.com\n");
+  assert.equal(error, "Unsupported URL: https://example.com");
+  assert.match(hint, /isn't supported/);
+  assert.equal(explainFailure("something odd").hint, null);
 });

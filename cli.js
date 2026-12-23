@@ -14,8 +14,22 @@ const DEFAULT_ARGS = {
   help: false,
   interactive: false,
   video: false,
-  open: true,
+  mp4: false,
+  json: false,
+  open: null,
+  passthrough: [],
 };
+
+const RESULT_TEMPLATE = "after_move:%(.{id,title,duration,webpage_url,extractor,filepath})j";
+
+const FAILURE_HINTS = [
+  [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp)."],
+  [/HTTP Error 404|Unable to download webpage/i, "Check the URL; the page wasn't found or couldn't be reached."],
+  [/Unsupported URL/i, "The site isn't supported by yt-dlp; check the link points at the media page."],
+  [/Requested format is not available/i, "Drop custom -f/-S passthrough options or try without --mp4."],
+  [/ffmpeg|ffprobe/i, "Install ffmpeg (brew install ffmpeg); it's needed for MP3 and merging video."],
+  [/Video unavailable|Private video|removed/i, "The media is unavailable from here; it may be private, removed or region-locked."],
+];
 
 const supportsColor = !process.env.NO_COLOR;
 const ansi = {
@@ -46,8 +60,14 @@ const theme = {
   warning: (value, options) => paint(value, [ansi.rose], options),
 };
 
-function die(message, code = 1) {
-  process.stderr.write(`${theme.warning("error")}: ${message}\n`);
+let jsonMode = false;
+
+function die(message, code = 1, hint = null) {
+  if (jsonMode) {
+    process.stdout.write(`${JSON.stringify({ ok: false, error: message, hint })}\n`);
+  } else {
+    process.stderr.write(`${theme.warning("error")}: ${message}\n${hint ? `${theme.caption(`hint: ${hint}`)}\n` : ""}`);
+  }
   process.exit(code);
 }
 
@@ -56,6 +76,10 @@ function parseArgs(argv) {
   const rest = argv.slice(2);
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
+    if (arg === "--") {
+      args.passthrough = rest.slice(i + 1);
+      break;
+    }
     if (!args.url && !arg.startsWith("-")) {
       args.url = arg;
       continue;
@@ -71,6 +95,15 @@ function parseArgs(argv) {
     }
     if (arg === "--video") {
       args.video = true;
+      continue;
+    }
+    if (arg === "--mp4") {
+      args.mp4 = true;
+      args.video = true;
+      continue;
+    }
+    if (arg === "--json") {
+      args.json = true;
       continue;
     }
     if (arg === "--no-open") {
@@ -102,12 +135,25 @@ function parseArgs(argv) {
   return args;
 }
 
-function buildYtDlpArgs({ url, outputDir, noPlaylist, cookiesFromBrowser, video = false }) {
+function buildYtDlpArgs({
+  url,
+  outputDir,
+  noPlaylist,
+  cookiesFromBrowser,
+  video = false,
+  mp4 = false,
+  json = false,
+  progress = true,
+  passthrough = [],
+}) {
   const outputTemplate = path.join(outputDir, "%(title)s.%(ext)s");
   const ytdlpArgs = video
     ? []
     : ["-x", "--audio-format", "mp3", "--audio-quality", "0"];
 
+  if (video && mp4) {
+    ytdlpArgs.push("-S", "vcodec:h264,res,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4");
+  }
   ytdlpArgs.push("-o", outputTemplate);
   if (noPlaylist) {
     ytdlpArgs.push("--no-playlist");
@@ -115,8 +161,41 @@ function buildYtDlpArgs({ url, outputDir, noPlaylist, cookiesFromBrowser, video 
   if (cookiesFromBrowser) {
     ytdlpArgs.push("--cookies-from-browser", cookiesFromBrowser);
   }
-  ytdlpArgs.push(url);
+  if (json) {
+    ytdlpArgs.push("--print", RESULT_TEMPLATE);
+  } else if (!progress) {
+    ytdlpArgs.push("--no-progress");
+  }
+  ytdlpArgs.push(...passthrough, url);
   return ytdlpArgs;
+}
+
+function parseResults(stdout) {
+  return stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("{"))
+    .map((line) => {
+      const info = JSON.parse(line);
+      const bytes = fs.existsSync(info.filepath) ? fs.statSync(info.filepath).size : null;
+      return {
+        file: info.filepath,
+        title: info.title ?? null,
+        duration: info.duration ?? null,
+        bytes,
+        id: info.id ?? null,
+        url: info.webpage_url ?? null,
+        site: info.extractor ?? null,
+      };
+    });
+}
+
+function explainFailure(stderr) {
+  const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
+  const errorLine = [...lines].reverse().find((line) => line.startsWith("ERROR:")) ?? lines.at(-1) ?? "yt-dlp failed";
+  const error = errorLine.replace(/^ERROR:\s*/, "");
+  const hint = FAILURE_HINTS.find(([pattern]) => pattern.test(error))?.[1] ?? null;
+  return { error, hint };
 }
 
 function hasYtDlp() {
@@ -144,17 +223,24 @@ function printHelp() {
   process.stdout.write(
     `${theme.title("grabit")}\n` +
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
-      "Usage: grabit <URL> [--video] [-o OUTPUT_DIR] [--cookies-from-browser NAME] [--playlist] [--no-open]\n" +
-      "       grabit --interactive\n" +
+      "Usage: grabit <URL> [options] [-- YT_DLP_OPTIONS...]\n" +
+      "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
       "\n" +
       "Options:\n" +
-      "  -i, --interactive  Start a guided download flow\n" +
-      "  --video           Download video instead of extracting MP3\n" +
-      "  -o, --output       Output directory (default: ~/Downloads)\n" +
-      "  --cookies-from-browser  Browser name for cookies (e.g., chrome)\n" +
-      "  --playlist         Allow playlist downloads (default: disabled)\n" +
-      "  --no-open          Don't open the output folder when finished\n" +
-      "  -h, --help         Show help\n"
+      "  --video                 Download video instead of extracting MP3\n" +
+      "  --mp4                   Video as H.264/AAC MP4 that plays anywhere (implies --video)\n" +
+      "  -o, --output DIR        Output directory (default: ~/Downloads)\n" +
+      "  --json                  Print one JSON result: {ok, files:[{file,title,duration,bytes,id,url,site}]}\n" +
+      "                          or {ok:false, error, hint}; nothing else goes to stdout\n" +
+      "  --cookies-from-browser NAME  Use browser cookies (e.g. chrome) for 403s or sign-in walls\n" +
+      "  --playlist              Allow playlist downloads (default: single item)\n" +
+      "  --no-open               Don't open the output folder when finished\n" +
+      "  -i, --interactive       Start the guided flow\n" +
+      "  -h, --help              Show help\n" +
+      "  -- ...                  Pass everything after -- to yt-dlp; it wins over grabit's defaults\n" +
+      "\n" +
+      "Outside a terminal grabit never prompts, opens no folder and shows no progress bar.\n" +
+      "Example: grabit URL --video --json -- -f \"bv*[height<=720]+ba\" --embed-subs\n"
   );
 }
 
@@ -298,7 +384,10 @@ async function promptForDownload(args) {
       noPlaylist: !allowPlaylist,
       cookiesFromBrowser: cookieBrowser,
       video,
+      mp4: args.mp4 && video,
+      json: false,
       open: args.open,
+      passthrough: args.passthrough,
     };
   } finally {
     rl.close();
@@ -307,6 +396,11 @@ async function promptForDownload(args) {
 
 async function main(argv = process.argv) {
   const args = parseArgs(argv);
+  jsonMode = args.json;
+
+  if (args.json && (args.interactive || !args.url)) {
+    die("--json needs a URL and can't be combined with the guided flow");
+  }
 
   if (args.interactive && !process.stdin.isTTY) {
     die("interactive mode requires a terminal");
@@ -333,20 +427,40 @@ async function main(argv = process.argv) {
     die("yt-dlp not found on PATH. Install yt-dlp to continue.");
   }
 
+  const interactiveTerminal = Boolean(process.stdout.isTTY);
   const ytdlpArgs = buildYtDlpArgs({
     url: download.url,
     outputDir,
     noPlaylist: download.noPlaylist,
     cookiesFromBrowser: download.cookiesFromBrowser,
     video: download.video,
+    mp4: download.mp4,
+    json: download.json,
+    progress: interactiveTerminal,
+    passthrough: download.passthrough,
   });
-  const res = spawnSync("yt-dlp", ytdlpArgs, { stdio: "inherit" });
 
-  if (res.status !== 0) {
-    die("yt-dlp failed", res.status || 1);
+  if (download.json) {
+    const res = spawnSync("yt-dlp", ytdlpArgs, { encoding: "utf8", maxBuffer: 64 * 1024 ** 2 });
+    if (res.status !== 0) {
+      const { error, hint } = explainFailure(res.stderr || "");
+      die(error, res.status || 1, hint);
+    }
+    const files = parseResults(res.stdout || "");
+    if (files.length === 0) {
+      die("yt-dlp finished without reporting a downloaded file", 1, "A passthrough option may have skipped the download (e.g. --simulate).");
+    }
+    process.stdout.write(`${JSON.stringify({ ok: true, kind: download.video ? "video" : "audio", files })}\n`);
+    return;
   }
 
-  if (download.open !== false && !openFolder(outputDir)) {
+  const res = spawnSync("yt-dlp", ytdlpArgs, { stdio: "inherit" });
+  if (res.status !== 0) {
+    die("yt-dlp failed (see its error above)", res.status || 1, "Run with --json for a summarized error and hint.");
+  }
+
+  const shouldOpen = download.open ?? interactiveTerminal;
+  if (shouldOpen && !openFolder(outputDir)) {
     process.stderr.write(`${theme.warning("warning")}: could not open ${outputDir}\n`);
   }
 }
@@ -359,9 +473,11 @@ if (require.main === module) {
 
 module.exports = {
   buildYtDlpArgs,
+  explainFailure,
   formatSummary,
   getOpenCommand,
   main,
   parseArgs,
+  parseResults,
   theme,
 };

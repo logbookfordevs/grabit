@@ -66,14 +66,36 @@ Keep the project folder in place. If you use NVM and switch Node versions, run
 
 Options:
 
+- `--video` Download video with yt-dlp's best-available selection instead of extracting MP3
+- `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `-o, --output` Output directory (default: `~/Downloads`)
+- `--json` Print one JSON result and nothing else on stdout (see below)
+- `--cookies-from-browser` Use browser cookies to fix 403s or sign-in walls (e.g., `chrome`)
+- `--playlist` Allow playlist download (default: single item)
+- `--no-open` Don't open the output folder when the download finishes
 - `-i, --interactive` Start the guided flow
 - `-h, --help` Show help
-- `--video` Download video with yt-dlp's default best-available selection instead of extracting MP3
-- `--no-playlist` Skip playlist download (default)
-- `--playlist` Allow playlist download
-- `--no-open` Don't open the output folder when the download finishes (it opens by default)
-- `--cookies-from-browser` Use browser cookies to fix 403 (e.g., `chrome`)
+- `-- ...` Pass everything after `--` straight to yt-dlp; it wins over grabit's defaults
+
+Outside a terminal (scripts, agents, servers) grabit never prompts, opens no
+folder and hides the progress bar.
+
+### For scripts and agents
+
+```bash
+grabit "URL" --json
+# {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
+
+grabit "URL" --json
+# {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
+```
+
+Anything yt-dlp can do is still reachable through `--`:
+
+```bash
+grabit "URL" --video --json -- -f "bv*[height<=720]+ba" --embed-subs
+grabit "URL" --json -- --download-sections "*1:00-2:00"
+```
 
 Examples:
 
