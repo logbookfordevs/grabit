@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { buildYtDlpArgs, explainFailure, formatSummary, getOpenCommand, parseArgs, theme } = require("../cli");
+const { buildYtDlpArgs, explainFailure, formatSummary, getOpenCommand, parseArgs, parseSection, theme } = require("../cli");
 
 const CLI = path.join(__dirname, "..", "cli.js");
 
@@ -15,6 +15,7 @@ function withFakeYtDlp(script, run) {
   const out = path.join(dir, "out");
   fs.mkdirSync(bin);
   fs.mkdirSync(out);
+  fs.writeFileSync(path.join(bin, "ffprobe"), `#!/bin/sh\necho 7.000000\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "yt-dlp"), `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\necho "$@" > "${dir}/args"\n${script}\n`, { mode: 0o755 });
   try {
     return run({
@@ -55,6 +56,7 @@ test("parseArgs keeps the existing direct URL flow", () => {
     json: false,
     open: null,
     passthrough: [],
+    section: null,
   });
 });
 
@@ -167,7 +169,7 @@ test("--json prints only a JSON result with the downloaded file", () => {
       assert.deepEqual(JSON.parse(res.stdout), {
         ok: true,
         kind: "audio",
-        files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
+        files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 7, source_duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
       });
     }
   );
@@ -217,4 +219,32 @@ test("explainFailure picks the last ERROR line and a matching hint", () => {
   assert.equal(error, "Unsupported URL: https://example.com");
   assert.match(hint, /isn't supported/);
   assert.equal(explainFailure("something odd").hint, null);
+});
+
+test("parseSection accepts clock, seconds and open-ended ranges", () => {
+  assert.deepEqual(parseSection("1:30-2:05"), { start: 90, end: 125 });
+  assert.deepEqual(parseSection("90-125.5"), { start: 90, end: 125.5 });
+  assert.deepEqual(parseSection("1:02:03-"), { start: 3723, end: null });
+});
+
+test("--section cuts precisely and names the file after the range", () => {
+  const args = buildYtDlpArgs({ url: "u", outputDir: "/tmp", noPlaylist: true, section: { start: 90, end: 125 } });
+  assert.ok(args.includes("/tmp/%(title)s [1m30s-2m05s].%(ext)s"));
+  assert.deepEqual(args.slice(args.indexOf("--download-sections"), args.indexOf("--download-sections") + 3), ["--download-sections", "*90-125", "--force-keyframes-at-cuts"]);
+
+  const openEnded = buildYtDlpArgs({ url: "u", outputDir: "/tmp", noPlaylist: true, section: { start: 3723, end: null } });
+  assert.ok(openEnded.includes("/tmp/%(title)s [1h02m03s-end].%(ext)s"));
+  assert.ok(openEnded.includes("*3723-inf"));
+});
+
+test("--json reports the requested section and rejects bad ranges as JSON", () => {
+  withFakeYtDlp(`printf 'mp3' > "$OUT/clip.mp3"\necho '{"duration":19,"filepath":"'"$OUT"'/clip.mp3"}'`, ({ out, grabit }) => {
+    const ok = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--json", "--section", "0:05-0:12").stdout);
+    assert.deepEqual(ok.files[0].section, { start: 5, end: 12 });
+    assert.equal(ok.files[0].duration, 7);
+
+    const bad = grabit("https://youtu.be/abc", "-o", out, "--section", "12-5", "--json");
+    assert.equal(bad.status, 1);
+    assert.equal(JSON.parse(bad.stdout).ok, false);
+  });
 });

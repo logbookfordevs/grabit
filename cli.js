@@ -18,6 +18,7 @@ const DEFAULT_ARGS = {
   json: false,
   open: null,
   passthrough: [],
+  section: null,
 };
 
 const RESULT_TEMPLATE = "after_move:%(.{id,title,duration,webpage_url,extractor,filepath})j";
@@ -102,6 +103,11 @@ function parseArgs(argv) {
       args.video = true;
       continue;
     }
+    if (arg === "--section") {
+      i += 1;
+      args.section = parseSection(rest[i]);
+      continue;
+    }
     if (arg === "--json") {
       args.json = true;
       continue;
@@ -135,6 +141,36 @@ function parseArgs(argv) {
   return args;
 }
 
+function parseTime(value) {
+  const parts = value.split(":");
+  if (parts.length > 3 || !parts.every((part) => /^\d+(\.\d+)?$/.test(part))) {
+    return null;
+  }
+  return parts.reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+function parseSection(value) {
+  const match = /^([^-]+)-([^-]*)$/.exec(value ?? "");
+  const start = match ? parseTime(match[1]) : null;
+  const end = match && match[2] ? parseTime(match[2]) : null;
+  if (start === null || (match[2] && end === null) || (end !== null && end <= start)) {
+    die(`--section expects START-END like 1:30-2:05, 90-125 or 1:30- (got ${value ?? "nothing"})`);
+  }
+  return { start, end };
+}
+
+function formatTimeLabel(seconds) {
+  const whole = Math.floor(seconds);
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const sec = String(whole % 60).padStart(2, "0");
+  return h ? `${h}h${String(m).padStart(2, "0")}m${sec}s` : `${m}m${sec}s`;
+}
+
+function sectionLabel({ start, end }) {
+  return `${formatTimeLabel(start)}-${end === null ? "end" : formatTimeLabel(end)}`;
+}
+
 function buildYtDlpArgs({
   url,
   outputDir,
@@ -145,8 +181,10 @@ function buildYtDlpArgs({
   json = false,
   progress = true,
   passthrough = [],
+  section = null,
 }) {
-  const outputTemplate = path.join(outputDir, "%(title)s.%(ext)s");
+  const name = section ? `%(title)s [${sectionLabel(section)}].%(ext)s` : "%(title)s.%(ext)s";
+  const outputTemplate = path.join(outputDir, name);
   const ytdlpArgs = video
     ? []
     : ["-x", "--audio-format", "mp3", "--audio-quality", "0"];
@@ -161,6 +199,9 @@ function buildYtDlpArgs({
   if (cookiesFromBrowser) {
     ytdlpArgs.push("--cookies-from-browser", cookiesFromBrowser);
   }
+  if (section) {
+    ytdlpArgs.push("--download-sections", `*${section.start}-${section.end ?? "inf"}`, "--force-keyframes-at-cuts");
+  }
   if (json) {
     ytdlpArgs.push("--print", RESULT_TEMPLATE);
   } else if (!progress) {
@@ -170,19 +211,27 @@ function buildYtDlpArgs({
   return ytdlpArgs;
 }
 
-function parseResults(stdout) {
+function measureDuration(file) {
+  const res = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" });
+  const seconds = Number.parseFloat(res.stdout);
+  return res.status === 0 && Number.isFinite(seconds) ? Math.round(seconds * 100) / 100 : null;
+}
+
+function parseResults(stdout, section = null) {
   return stdout
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("{"))
     .map((line) => {
       const info = JSON.parse(line);
-      const bytes = fs.existsSync(info.filepath) ? fs.statSync(info.filepath).size : null;
+      const exists = fs.existsSync(info.filepath);
       return {
         file: info.filepath,
         title: info.title ?? null,
-        duration: info.duration ?? null,
-        bytes,
+        duration: exists ? measureDuration(info.filepath) : null,
+        source_duration: info.duration ?? null,
+        ...(section ? { section } : {}),
+        bytes: exists ? fs.statSync(info.filepath).size : null,
         id: info.id ?? null,
         url: info.webpage_url ?? null,
         site: info.extractor ?? null,
@@ -230,7 +279,8 @@ function printHelp() {
       "  --video                 Download video instead of extracting MP3\n" +
       "  --mp4                   Video as H.264/AAC MP4 that plays anywhere (implies --video)\n" +
       "  -o, --output DIR        Output directory (default: ~/Downloads)\n" +
-      "  --json                  Print one JSON result: {ok, files:[{file,title,duration,bytes,id,url,site}]}\n" +
+      "  --section START-END     Download only that part, cut precisely: 1:30-2:05, 90-125, 1:30- (to end)\n" +
+      "  --json                  Print one JSON result: {ok, files:[{file,title,duration,source_duration,section,bytes,id,url,site}]}\n" +
       "                          or {ok:false, error, hint}; nothing else goes to stdout\n" +
       "  --cookies-from-browser NAME  Use browser cookies (e.g. chrome) for 403s or sign-in walls\n" +
       "  --playlist              Allow playlist downloads (default: single item)\n" +
@@ -385,6 +435,7 @@ async function promptForDownload(args) {
       cookiesFromBrowser: cookieBrowser,
       video,
       mp4: args.mp4 && video,
+      section: args.section,
       json: false,
       open: args.open,
       passthrough: args.passthrough,
@@ -395,8 +446,10 @@ async function promptForDownload(args) {
 }
 
 async function main(argv = process.argv) {
+  const ownArgs = argv.slice(2);
+  const passthroughStart = ownArgs.indexOf("--");
+  jsonMode = (passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart)).includes("--json");
   const args = parseArgs(argv);
-  jsonMode = args.json;
 
   if (args.json && (args.interactive || !args.url)) {
     die("--json needs a URL and can't be combined with the guided flow");
@@ -438,6 +491,7 @@ async function main(argv = process.argv) {
     json: download.json,
     progress: interactiveTerminal,
     passthrough: download.passthrough,
+    section: download.section,
   });
 
   if (download.json) {
@@ -446,7 +500,7 @@ async function main(argv = process.argv) {
       const { error, hint } = explainFailure(res.stderr || "");
       die(error, res.status || 1, hint);
     }
-    const files = parseResults(res.stdout || "");
+    const files = parseResults(res.stdout || "", download.section);
     if (files.length === 0) {
       die("yt-dlp finished without reporting a downloaded file", 1, "A passthrough option may have skipped the download (e.g. --simulate).");
     }
@@ -479,5 +533,6 @@ module.exports = {
   main,
   parseArgs,
   parseResults,
+  parseSection,
   theme,
 };

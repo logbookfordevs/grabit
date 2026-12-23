@@ -69,6 +69,7 @@ Options:
 - `--video` Download video with yt-dlp's best-available selection instead of extracting MP3
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `-o, --output` Output directory (default: `~/Downloads`)
+- `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name, so clips never collide with the full download
 - `--json` Print one JSON result and nothing else on stdout (see below)
 - `--cookies-from-browser` Use browser cookies to fix 403s or sign-in walls (e.g., `chrome`)
 - `--playlist` Allow playlist download (default: single item)
@@ -84,17 +85,22 @@ folder and hides the progress bar.
 
 ```bash
 grabit "URL" --json
-# {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
+# {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212.04,"source_duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
+
+grabit "URL" --json --section 1:00-1:30
+# files[0]: {"file":".../Song [1m00s-1m30s].mp3","duration":30,"source_duration":212,"section":{"start":60,"end":90},...}
 
 grabit "URL" --json
 # {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
 ```
 
+`duration` is the downloaded file's length; `source_duration` is the original media's.
+
 Anything yt-dlp can do is still reachable through `--`:
 
 ```bash
 grabit "URL" --video --json -- -f "bv*[height<=720]+ba" --embed-subs
-grabit "URL" --json -- --download-sections "*1:00-2:00"
+grabit "URL" --json -- --write-subs --sub-langs en
 ```
 
 Examples:
