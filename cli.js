@@ -8,7 +8,16 @@ const { spawnSync } = require("child_process");
 
 const { GrabitError } = require("./lib/errors");
 const { cutClip, extractFrames, hasVideo, measureDuration } = require("./lib/media");
-const { collapseRepeats, cuesInWindow, formatSrt, parseSrt, pickCaptions, transcribeWithWhisper } = require("./lib/transcript");
+const {
+  captionLanguages,
+  collapseRepeats,
+  cuesInWindow,
+  detectLanguage,
+  formatSrt,
+  parseSrt,
+  pickCaptions,
+  transcribeWithWhisper,
+} = require("./lib/transcript");
 
 const DEFAULT_ARGS = {
   url: null,
@@ -29,7 +38,8 @@ const DEFAULT_ARGS = {
   lang: null,
 };
 
-const RESULT_TEMPLATE = "after_move:%(.{id,title,duration,webpage_url,extractor,filepath})j";
+const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
+const GLOB_CHARACTERS = "[\\[\\]*?]";
 
 const FAILURE_HINTS = [
   [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp)."],
@@ -202,7 +212,7 @@ function formatTimeLabel(seconds) {
 }
 
 function sectionLabel({ start, end }) {
-  return `${formatTimeLabel(start)}-${end === null ? "end" : formatTimeLabel(end)}`;
+  return `(${formatTimeLabel(start)}-${end === null ? "end" : formatTimeLabel(end)})`;
 }
 
 function buildYtDlpArgs({
@@ -220,7 +230,7 @@ function buildYtDlpArgs({
   captions = null,
   skipMedia = false,
 }) {
-  const name = section ? `%(title)s [${sectionLabel(section)}].%(ext)s` : "%(title)s.%(ext)s";
+  const name = section ? `%(title)s ${sectionLabel(section)}.%(ext)s` : "%(title)s.%(ext)s";
   const outputTemplate = path.join(outputDir, name);
   const ytdlpArgs = video || skipMedia
     ? []
@@ -229,7 +239,7 @@ function buildYtDlpArgs({
   if (video && mp4 && !skipMedia) {
     ytdlpArgs.push("-S", "vcodec:h264,res,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4");
   }
-  ytdlpArgs.push("-o", outputTemplate);
+  ytdlpArgs.push("-o", outputTemplate, "--replace-in-metadata", "title", GLOB_CHARACTERS, "_");
   if (noPlaylist) {
     ytdlpArgs.push("--no-playlist");
   }
@@ -285,7 +295,7 @@ function parseResults(text, section = null) {
     .map((line) => {
       const info = JSON.parse(line);
       return describeFile(info.filepath, {
-        title: info.title,
+        title: info.fulltitle ?? info.title,
         source_duration: info.duration,
         section,
         id: info.id,
@@ -304,7 +314,7 @@ function explainFailure(stderr) {
 }
 
 function safeName(value) {
-  return value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim() || "media";
+  return value.replace(/[\\/:*?"<>|[\]\u0000-\u001f]/g, "_").trim() || "media";
 }
 
 function stemOf(file) {
@@ -333,15 +343,42 @@ function readMetadata(download) {
   return JSON.parse(res.stdout);
 }
 
+function missingCaptions(available, lang) {
+  if (available.length === 0) {
+    return new GrabitError("this video has no captions", "Use --transcript to transcribe it locally with whisper.");
+  }
+  const list = available.join(", ");
+  if (lang) {
+    return new GrabitError(`no ${lang} captions; this video has captions in ${list}`, `Pass --lang with one of: ${list}.`);
+  }
+  return new GrabitError(
+    `this video has captions in ${list} but doesn't say which language it speaks`,
+    `Pass --lang with one of: ${list}. --transcript can also detect the spoken language from the audio.`
+  );
+}
+
+function downloadCaptions(download, outputDir, work, choice) {
+  runYtDlp(
+    buildYtDlpArgs({
+      url: download.url,
+      outputDir,
+      noPlaylist: true,
+      cookiesFromBrowser: download.cookiesFromBrowser,
+      quiet: true,
+      captions: { ...choice, dir: work },
+      skipMedia: true,
+    }),
+    { quiet: true }
+  );
+}
+
 function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   const wantsCaptions = download.transcript || download.captionsOnly;
   const info = wantsCaptions ? readMetadata(download) : null;
-  const choice = info ? pickCaptions(info, download.lang) : null;
+  const available = info ? captionLanguages(info) : [];
+  let choice = info ? pickCaptions(info, download.lang) : null;
   if (download.captionsOnly && !choice) {
-    throw new GrabitError(
-      "this video has no captions in the requested language",
-      "Use --transcript instead to fall back to local whisper transcription, or pick another --lang."
-    );
+    throw missingCaptions(available, download.lang);
   }
 
   const resultsFile = path.join(work, "results.jsonl");
@@ -369,11 +406,20 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
     throw new GrabitError("yt-dlp finished without reporting a downloaded file", "A passthrough option may have skipped the download (e.g. --simulate).");
   }
 
+  if (download.transcript && !choice && !download.lang && !info.language && available.length > 0) {
+    const spoken = detectLanguage(files[0].file);
+    choice = spoken ? pickCaptions(info, spoken) : null;
+    if (choice) {
+      choice.detectedBy = "whisper";
+      downloadCaptions(download, outputDir, work, choice);
+    }
+  }
+
   const captionsFile = fs.readdirSync(work).find((name) => name.endsWith(".srt"));
   if (choice && !captionsFile) {
     throw new GrabitError(`yt-dlp didn't save the ${choice.lang} captions`);
   }
-  const label = download.section ? ` [${sectionLabel(download.section)}]` : "";
+  const label = download.section ? ` ${sectionLabel(download.section)}` : "";
   const stem = files[0] ? stemOf(files[0].file) : path.join(outputDir, `${safeName(info.title || info.id || "captions")}${label}`);
   return { files, stem, captions: captionsFile ? { ...choice, file: path.join(work, captionsFile) } : null };
 }
@@ -385,7 +431,7 @@ function useLocalFile(download, outputDir, source) {
     throw new GrabitError(`not a media file ffprobe can read: ${source}`, "Install ffmpeg (brew install ffmpeg) or check the file.");
   }
 
-  const stem = path.join(outputDir, download.section ? `${title} [${sectionLabel(download.section)}]` : title);
+  const stem = path.join(outputDir, download.section ? `${safeName(title)} ${sectionLabel(download.section)}` : safeName(title));
   let media = source;
   if (download.section) {
     const video = download.video && hasVideo(source);
@@ -403,7 +449,8 @@ function writeTranscript(download, fetched) {
   if (fetched.captions) {
     const cues = cuesInWindow(collapseRepeats(parseSrt(fs.readFileSync(fetched.captions.file, "utf8"))), download.section);
     fs.writeFileSync(target, formatSrt(cues));
-    return { file: target, source: fetched.captions.source, language: fetched.captions.lang, cues: cues.length };
+    const detected = fetched.captions.detectedBy ? { language_detected_by: fetched.captions.detectedBy } : {};
+    return { file: target, source: fetched.captions.source, language: fetched.captions.lang, ...detected, cues: cues.length };
   }
 
   const cues = transcribeWithWhisper(fetched.files[0].file, { lang: download.lang, offset });

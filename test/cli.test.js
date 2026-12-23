@@ -35,6 +35,7 @@ const FAKE_WHISPER = `#!/usr/bin/env node
 const fs = require("fs");
 const argv = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(["whisper-cli", ...argv]) + "\\n");
+if (argv.includes("-dl")) { process.stderr.write("whisper_full_with_state: auto-detected language: en (p = 0.98)\\n"); process.exit(0); }
 fs.writeFileSync(argv[argv.indexOf("-of") + 1] + ".srt", "1\\n00:00:01,000 --> 00:00:02,000\\nhello from whisper\\n");
 `;
 
@@ -178,6 +179,7 @@ test("video downloads preserve the URL and options without audio extraction", ()
 
   assert.deepEqual(args, [
     "-o", "/tmp/videos/%(title)s.%(ext)s",
+    "--replace-in-metadata", "title", "[\\[\\]*?]", "_",
     "--no-playlist", "--cookies-from-browser", "chrome", url,
   ]);
 });
@@ -204,6 +206,7 @@ test("buildYtDlpArgs converts a prompt result into yt-dlp arguments", () => {
     "0",
     "-o",
     "/tmp/music/%(title)s.%(ext)s",
+    "--replace-in-metadata", "title", "[\\[\\]*?]", "_",
     "--no-playlist",
     "--cookies-from-browser",
     "chrome",
@@ -303,11 +306,11 @@ test("parseSection accepts clock, seconds and open-ended ranges", () => {
 
 test("--section cuts precisely and names the file after the range", () => {
   const args = buildYtDlpArgs({ url: "u", outputDir: "/tmp", noPlaylist: true, section: { start: 90, end: 125 } });
-  assert.ok(args.includes("/tmp/%(title)s [1m30s-2m05s].%(ext)s"));
+  assert.ok(args.includes("/tmp/%(title)s (1m30s-2m05s).%(ext)s"));
   assert.deepEqual(args.slice(args.indexOf("--download-sections"), args.indexOf("--download-sections") + 3), ["--download-sections", "*90-125", "--force-keyframes-at-cuts"]);
 
   const openEnded = buildYtDlpArgs({ url: "u", outputDir: "/tmp", noPlaylist: true, section: { start: 3723, end: null } });
-  assert.ok(openEnded.includes("/tmp/%(title)s [1h02m03s-end].%(ext)s"));
+  assert.ok(openEnded.includes("/tmp/%(title)s (1h02m03s-end).%(ext)s"));
   assert.ok(openEnded.includes("*3723-inf"));
 });
 
@@ -337,7 +340,7 @@ test("--captions-only saves the site's captions for the section in original time
 
     assert.equal(result.kind, "captions");
     assert.deepEqual(result.files, []);
-    assert.deepEqual(result.transcript, { file: path.join(out, "Zoo_ day 1 [0m05s-0m12s].srt"), source: "captions", language: "en", cues: 1 });
+    assert.deepEqual(result.transcript, { file: path.join(out, "Zoo_ day 1 (0m05s-0m12s).srt"), source: "captions", language: "en", cues: 1 });
     assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:05,500 --> 00:00:08,000\ninside the clip\n");
     assert.ok(calls()[1].includes("--skip-download"));
   });
@@ -348,21 +351,50 @@ test("--captions-only explains when there are no captions to take", () => {
     const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--json").stdout);
 
     assert.equal(result.ok, false);
+    assert.equal(result.error, "this video has no captions");
     assert.match(result.hint, /--transcript/);
+  });
+});
+
+test("--captions-only names the languages it found when the video doesn't say its own", () => {
+  withSandbox({ meta: { id: "abc", title: "Zoo", subtitles: { en: [{}], de: [{}] } } }, ({ out, grabit }) => {
+    const unsure = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--json").stdout);
+    assert.equal(unsure.error, "this video has captions in en, de but doesn't say which language it speaks");
+    assert.match(unsure.hint, /--lang with one of: en, de/);
+
+    const wrong = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--lang", "fr", "--json").stdout);
+    assert.equal(wrong.error, "no fr captions; this video has captions in en, de");
+  });
+});
+
+test("--transcript hears the spoken language and then uses the site's captions for it", { skip: !hasFfmpeg() }, () => {
+  const fake = {
+    meta: { id: "abc", title: "Zoo", subtitles: { en: [{}], de: [{}] } },
+    media: { from: "$DIR/ramp.mp4", to: "$OUT/Zoo.mp4" },
+    info: { title: "Zoo", duration: 4 },
+    captions: CAPTIONS,
+  };
+  withSandbox(fake, ({ dir, out, grabit, calls }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--video", "--transcript", "--json").stdout);
+
+    assert.deepEqual(result.transcript, { file: path.join(out, "Zoo.srt"), source: "captions", language: "en", language_detected_by: "whisper", cues: 3 });
+    assert.ok(calls().some((call) => call[0] === "whisper-cli" && call.includes("-dl")));
+    assert.ok(!calls().some((call) => call[0] === "whisper-cli" && call.includes("-osrt")));
   });
 });
 
 test("--transcript falls back to whisper and shifts its times to the original media", { skip: !hasFfmpeg() }, () => {
   const fake = {
     meta: { id: "abc", title: "Ramp", language: "pt", automatic_captions: { "en-orig": [{}] } },
-    media: { from: "$DIR/ramp.mp4", to: "$OUT/Ramp [0m02s-0m04s].mp4" },
+    media: { from: "$DIR/ramp.mp4", to: "$OUT/Ramp (0m02s-0m04s).mp4" },
     info: { title: "Ramp", duration: 4 },
   };
   withSandbox(fake, ({ dir, out, grabit, calls }) => {
     makeRamp(path.join(dir, "ramp.mp4"));
     const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--video", "--section", "2-4", "--transcript", "--json").stdout);
 
-    assert.deepEqual(result.transcript, { file: path.join(out, "Ramp [0m02s-0m04s].srt"), source: "whisper", language: "auto", cues: 1 });
+    assert.deepEqual(result.transcript, { file: path.join(out, "Ramp (0m02s-0m04s).srt"), source: "whisper", language: "auto", cues: 1 });
     assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:03,000 --> 00:00:04,000\nhello from whisper\n");
     assert.ok(calls().some((call) => call[0] === "whisper-cli"));
   });
@@ -373,7 +405,7 @@ test("--frames on a local file names each still by its real time in the original
     const source = makeRamp(path.join(dir, "ramp.mp4"));
     const result = JSON.parse(grabit(source, "-o", out, "--video", "--section", "1-3", "--frames", "2", "--json").stdout);
 
-    assert.equal(result.files[0].file, path.join(out, "ramp [0m01s-0m03s].mp4"));
+    assert.equal(result.files[0].file, path.join(out, "ramp (0m01s-0m03s).mp4"));
     assert.deepEqual(
       { count: result.frames.count, first: result.frames.first, last: result.frames.last },
       { count: 4, first: 1, last: 2.5 }
@@ -384,6 +416,16 @@ test("--frames on a local file names each still by its real time in the original
       assert.ok(Math.abs(meanLuma(path.join(result.frames.dir, name)) - meanLuma(original)) < 4, `${name} doesn't match the original at ${time}s`);
     }
     assert.throws(calls, /ENOENT/);
+  });
+});
+
+test("file names stay free of glob characters while the JSON keeps the real title", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "clip [draft].mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--section", "1-2", "--json").stdout);
+
+    assert.equal(result.files[0].file, path.join(out, "clip _draft_ (0m01s-0m02s).mp3"));
+    assert.equal(result.files[0].title, "clip [draft]");
   });
 });
 

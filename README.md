@@ -70,9 +70,9 @@ Options:
 - `--video` Download video with yt-dlp's best-available selection instead of extracting MP3
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `-o, --output` Output directory (default: `~/Downloads`)
-- `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name, so clips never collide with the full download
-- `--transcript` Save an SRT next to the media: the site's captions when they exist in the video's language, else local whisper
-- `--captions-only` Just the site's captions, no media (links only)
+- `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name as `(1m30s-2m05s)`, so clips never collide with the full download
+- `--transcript` Save an SRT next to the media: the site's captions in the video's language, else local whisper. When the site doesn't say the language, grabit hears it from the audio first
+- `--captions-only` Just the site's captions, no media (links only). If the video doesn't say its language, the error lists the ones it found for `--lang`
 - `--lang CODE` Language for captions and whisper, like `en` or `pt` (default: the video's own)
 - `--frames FPS` Save JPG stills in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
 - `--json` Print one JSON result and nothing else on stdout (see below)
@@ -106,17 +106,21 @@ grabit "URL" --json
 # {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212.04,"source_duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
 
 grabit "URL" --json --section 1:00-1:30
-# files[0]: {"file":".../Song [1m00s-1m30s].mp3","duration":30,"source_duration":212,"section":{"start":60,"end":90},...}
+# files[0]: {"file":".../Song (1m00s-1m30s).mp3","duration":30,"source_duration":212,"section":{"start":60,"end":90},...}
 
 grabit "URL" --json --section 1:30-1:40 --transcript --frames 2
-# adds "transcript":{"file":".../Song [1m30s-1m40s].srt","source":"captions","language":"en","cues":4}
-#  and "frames":{"dir":".../Song [1m30s-1m40s] frames","count":20,"fps":2,"first":90,"last":99.533}
+# adds "transcript":{"file":".../Song (1m30s-1m40s).srt","source":"captions","language":"en","cues":4}
+#  and "frames":{"dir":".../Song (1m30s-1m40s) frames","count":20,"fps":2,"first":90,"last":99.533}
 
 grabit "URL" --json
 # {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
 ```
 
-`transcript.source` is `captions`, `auto-captions` or `whisper`. Frames are the
+`transcript.source` is `captions`, `auto-captions` or `whisper`, plus
+`language_detected_by: "whisper"` when grabit had to hear the language itself.
+File names never contain `[`, `]`, `*` or `?`, so glob patterns like
+`ffmpeg -pattern_type glob -i "<frames dir>/*.jpg"` work; the JSON `title` keeps
+the original. Frames are the
 first real frame in each `1/FPS` slot, so their names carry the frame's actual
 time rather than an evenly spaced guess.
 
