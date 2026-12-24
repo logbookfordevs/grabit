@@ -1,0 +1,47 @@
+name: Publish
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Use an npm with trusted publishing
+        run: npm install -g npm@11.19.1
+
+      - name: Install ffmpeg for the media tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - run: npm test
+
+      - name: Check the tag matches package.json
+        if: github.event_name == 'push'
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match package.json version $version"
+            exit 1
+          fi
+
+      - name: Publish
+        if: github.event_name == 'push'
+        run: npm publish
+
+      - name: Dry run (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: npm publish --dry-run

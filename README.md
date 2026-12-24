@@ -127,6 +127,18 @@ Without `--video`, downloads produce MP3. Video output uses the container
 selected by yt-dlp (such as MP4 or WebM); add `--mp4` for an H.264/AAC MP4 that
 plays anywhere. Use `--interactive --video` to preselect video in the guided flow.
 
+## Releasing
+
+```bash
+npm version patch   # or minor / major: bumps package.json, commits and tags vX.Y.Z
+git push --follow-tags
+```
+
+The tag starts the Publish workflow: it runs the tests on Linux with ffmpeg,
+checks the tag matches `package.json`, and publishes to npm through trusted
+publishing (no npm token is stored anywhere). Run it by hand from the Actions
+tab for a dry run that publishes nothing.
+
 ## Install yt-dlp
 
 macOS (Homebrew):
