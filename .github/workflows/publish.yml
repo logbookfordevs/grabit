@@ -14,9 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -44,4 +44,6 @@ jobs:
 
       - name: Dry run (manual runs only)
         if: github.event_name == 'workflow_dispatch'
-        run: npm publish --dry-run
+        run: |
+          npm version prerelease --preid=dryrun --no-git-tag-version
+          npm publish --dry-run --tag dryrun
