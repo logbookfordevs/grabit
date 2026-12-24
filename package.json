@@ -1,15 +1,45 @@
 {
-  "name": "grabit",
-  "version": "0.1.0",
-  "description": "Friendly yt-dlp wrapper that grabs audio or video from a link",
+  "name": "@logbookfordevs/grabit",
+  "version": "1.0.0",
+  "description": "Media from a link or file for people and agents: MP3 or video, precise sections, transcripts and frames in the original time, with --json output. Built on yt-dlp and ffmpeg.",
+  "keywords": [
+    "yt-dlp",
+    "youtube",
+    "download",
+    "mp3",
+    "ffmpeg",
+    "transcript",
+    "whisper",
+    "frames",
+    "cli",
+    "agents"
+  ],
+  "homepage": "https://github.com/logbookfordevs/grabit#readme",
+  "bugs": {
+    "url": "https://github.com/logbookfordevs/grabit/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/logbookfordevs/grabit.git"
+  },
+  "license": "MIT",
+  "author": "Logbook for Devs (https://logbookfordevs.com)",
   "bin": {
-    "grabit": "./cli.js",
-    "ytmp3": "./cli.js"
+    "grabit": "cli.js"
+  },
+  "files": [
+    "cli.js",
+    "lib/",
+    "assets/readme-banner.svg"
+  ],
+  "engines": {
+    "node": ">=18"
   },
   "scripts": {
     "test": "node --test"
   },
   "type": "commonjs",
-  "license": "MIT",
-  "dependencies": {}
+  "publishConfig": {
+    "access": "public"
+  }
 }

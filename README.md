@@ -16,36 +16,12 @@ arguments for a guided flow.
 
 ## Install
 
-Install dependencies:
-
-```
-npm install
-```
-
-Then run:
-
-```
-node cli.js
+```bash
+npm install -g @logbookfordevs/grabit
+brew install yt-dlp ffmpeg        # if you don't have them yet
 ```
 
-The interactive flow asks for the URL, audio or video format, output folder, playlist behavior,
-browser cookies, and confirmation before starting the download.
-
-If you already have the URL:
-
-```
-node cli.js "https://www.youtube.com/watch?v=VIDEO_ID"
-```
-
-### Make the CLI available from any directory
-
-Run this once from the project folder:
-
-```
-npm link
-```
-
-You can then use `grabit` from any directory in your terminal:
+Then:
 
 ```bash
 grabit                         # Guided flow
@@ -54,14 +30,21 @@ grabit "https://x.com/jh3yy/status/2102885700979048558/video/1" --video
 grabit "URL" --video -o .       # Save to the current directory instead
 ```
 
-`ytmp3` still works as an alias for `grabit`.
-
 Downloads save to `~/Downloads` by default. Use `-o` to choose another existing
-directory.
+directory. Tested on macOS; Linux should work, Windows is untested.
 
-`npm link` links the command to this checkout, so code changes apply immediately.
-Keep the project folder in place. If you use NVM and switch Node versions, run
-`npm link` again from the project folder for that version.
+### From source
+
+```bash
+git clone https://github.com/logbookfordevs/grabit.git
+cd grabit
+npm link
+npm test
+```
+
+`npm link` points the `grabit` command at this checkout, so code changes apply
+immediately. Keep the folder in place, and run `npm link` again if you switch
+Node versions with NVM.
 
 ## Usage
 
@@ -143,12 +126,6 @@ grabit "URL" --captions-only --lang en
 Without `--video`, downloads produce MP3. Video output uses the container
 selected by yt-dlp (such as MP4 or WebM); add `--mp4` for an H.264/AAC MP4 that
 plays anywhere. Use `--interactive --video` to preselect video in the guided flow.
-
-Run tests:
-
-```
-npm test
-```
 
 ## Install yt-dlp
 
