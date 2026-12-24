@@ -116,15 +116,14 @@ grabit "URL" --json
 # {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
 ```
 
-`transcript.source` is `captions`, `auto-captions` or `whisper`, plus
-`language_detected_by: "whisper"` when grabit had to hear the language itself.
-File names never contain `[`, `]`, `*` or `?`, so glob patterns like
-`ffmpeg -pattern_type glob -i "<frames dir>/*.jpg"` work; the JSON `title` keeps
-the original. Frames are the
-first real frame in each `1/FPS` slot, so their names carry the frame's actual
-time rather than an evenly spaced guess.
-
-`duration` is the downloaded file's length; `source_duration` is the original media's.
+- `duration` is the downloaded file's length; `source_duration` is the original media's.
+- `transcript.source` is `captions`, `auto-captions` or `whisper`, plus
+  `language_detected_by: "whisper"` when grabit had to hear the language itself.
+- Frames are the first real frame in each `1/FPS` slot, so their names carry the
+  frame's actual time rather than an evenly spaced guess.
+- File names never contain `[`, `]`, `*` or `?`, so glob patterns like
+  `ffmpeg -pattern_type glob -i "<frames dir>/*.jpg"` work; the JSON `title`
+  keeps the original.
 
 Anything yt-dlp can do is still reachable through `--`:
 
@@ -135,19 +134,15 @@ grabit "URL" --json -- --embed-thumbnail --embed-metadata
 
 Examples:
 
-```
-node cli.js "https://youtu.be/0FImV3UALP4" --cookies-from-browser chrome
-```
-
-Download an X video:
-
-```
-node cli.js "https://x.com/jh3yy/status/2102885700979048558/video/1" --video
+```bash
+grabit "https://youtu.be/0FImV3UALP4" --cookies-from-browser chrome
+grabit "https://x.com/jh3yy/status/2102885700979048558/video/1" --video
+grabit "URL" --captions-only --lang en
 ```
 
-Without `--video`, downloads still produce MP3. Video output uses the container
-selected by yt-dlp (such as MP4 or WebM), without forced conversion. Use
-`--interactive --video` to preselect video in the guided flow.
+Without `--video`, downloads produce MP3. Video output uses the container
+selected by yt-dlp (such as MP4 or WebM); add `--mp4` for an H.264/AAC MP4 that
+plays anywhere. Use `--interactive --video` to preselect video in the guided flow.
 
 Run tests:
 
