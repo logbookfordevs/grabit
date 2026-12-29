@@ -108,6 +108,8 @@ grabit clip.mp4 --section 3-4 --frames 15 --crop 0,400,1280,200 --sheet --json
 ```
 
 - `sheets[].times` lists each cell's time, row by row.
+- Video entries in `files` carry `width` and `height`, the numbers `--crop` works in.
+- `note` warns when you analyze a saved clip, whose times start again at 0.
 - `duration` is the downloaded file's length; `source_duration` is the original media's.
 - `transcript.source` is `captions`, `auto-captions` or `whisper`, plus
   `language_detected_by: "whisper"` when grabit had to hear the language itself.

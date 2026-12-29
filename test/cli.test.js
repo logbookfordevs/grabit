@@ -530,6 +530,35 @@ test("picture options explain what they are missing", { skip: !hasFfmpeg() }, ()
   });
 });
 
+test("options accept =value, and a mistyped one says what to use", () => {
+  withSandbox({}, ({ out, grabit }) => {
+    assert.deepEqual(parseArgs(["node", "cli.js", "x", "--section=1-2", "--", "--frames=1"]).section, { start: 1, end: 2 });
+    const hint = (...argv) => JSON.parse(grabit("x", "-o", out, "--json", ...argv).stdout).hint;
+
+    assert.equal(hint("--frame", "2"), "Did you mean --frames?");
+    assert.match(hint("--sheet", "16"), /--sheet takes no number/);
+    assert.match(hint("--nope"), /grabit --help/);
+  });
+});
+
+test("piped --help has no color codes", () => {
+  withSandbox({}, ({ grabit }) => {
+    assert.ok(!grabit("--help").stdout.includes("\x1b["));
+  });
+});
+
+test("video results carry their size, and analyzing a saved clip warns that times restart", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const cut = JSON.parse(grabit(source, "-o", out, "--video", "--section", "1-3", "--json").stdout);
+    assert.deepEqual([cut.files[0].width, cut.files[0].height], [64, 48]);
+    assert.equal(cut.note, undefined);
+
+    const again = JSON.parse(grabit(cut.files[0].file, "-o", out, "--sheet", "--json").stdout);
+    assert.match(again.note, /times start at 0/);
+  });
+});
+
 test("local inputs are validated before any work", () => {
   withSandbox({}, ({ out, grabit }) => {
     assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);

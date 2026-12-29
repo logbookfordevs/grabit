@@ -4,8 +4,14 @@
 
 ### Added
 
+- `--json` reports `width` and `height` for video files, and a `note` when the file being analyzed is a saved clip whose times start at 0.
+- Options also accept `--name=value`, and a mistyped option gets a hint.
 - `--sheet` makes a contact sheet with the time under each still: alone, an overview of the whole video or `--section`; with `--frames`, every one of those stills, 36 per sheet.
 - `--crop X,Y,W,H` and `--zoom FACTOR` cut out and enlarge part of the picture: the stills with `--frames` or `--sheet`, or a `crop.mp4` copy with `--video`.
+
+### Fixed
+
+- `--help` no longer prints color codes when its output isn't a terminal.
 
 ## 1.0.1 - 2026-12-28
 

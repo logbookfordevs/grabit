@@ -7,7 +7,7 @@ const readline = require("readline/promises");
 const { spawnSync } = require("child_process");
 
 const { GrabitError } = require("./lib/errors");
-const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, overviewFps, pictureFilters } = require("./lib/media");
+const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters } = require("./lib/media");
 const {
   captionLanguages,
   collapseRepeats,
@@ -41,6 +41,10 @@ const DEFAULT_ARGS = {
   sheet: false,
 };
 
+const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--lang", "--cookies-from-browser"];
+const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help"];
+const CLIP_NAME = / \((\d+h)?\d+m\d\ds-((\d+h)?\d+m\d\ds|end)\)( crop)?$/;
+
 const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
 const GLOB_CHARACTERS = "[\\[\\]*?]";
 
@@ -53,7 +57,7 @@ const FAILURE_HINTS = [
   [/(Video|video is) unavailable|Private video|removed/i, "The media is unavailable from here; it may be private, removed or region-locked."],
 ];
 
-const supportsColor = !process.env.NO_COLOR;
+const supportsColor = !process.env.NO_COLOR && Boolean(process.stdout.isTTY);
 const ansi = {
   reset: "\x1b[0m",
   bold: "\x1b[1m",
@@ -93,9 +97,28 @@ function die(message, code = 1, hint = null) {
   process.exit(code);
 }
 
+function splitAssignments(argv) {
+  const end = argv.indexOf("--");
+  const own = end === -1 ? argv : argv.slice(0, end);
+  const split = own.flatMap((arg) => {
+    const option = VALUE_OPTIONS.find((name) => arg.startsWith(`${name}=`));
+    return option ? [option, arg.slice(option.length + 1)] : [arg];
+  });
+  return end === -1 ? split : [...split, ...argv.slice(end)];
+}
+
+function argumentHint(arg, args) {
+  if (args.sheet && /^\d+$/.test(arg)) {
+    return "--sheet takes no number: alone it makes an overview; add --frames FPS for more stills.";
+  }
+  const name = arg.split("=")[0];
+  const close = [...VALUE_OPTIONS, ...FLAG_OPTIONS].find((option) => name.length > 3 && (option.startsWith(name) || name.startsWith(option)));
+  return close ? `Did you mean ${close}?` : "Run grabit --help for the options.";
+}
+
 function parseArgs(argv) {
   const args = { ...DEFAULT_ARGS };
-  const rest = argv.slice(2);
+  const rest = splitAssignments(argv.slice(2));
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === "--") {
@@ -202,7 +225,7 @@ function parseArgs(argv) {
       args.help = true;
       continue;
     }
-    die(`unknown argument: ${arg}`);
+    die(`unknown argument: ${arg}`, 1, argumentHint(arg, args));
   }
   return args;
 }
@@ -309,6 +332,7 @@ function describeFile(file, extra) {
     file,
     title: extra.title ?? null,
     duration: exists ? measureDuration(file) : null,
+    ...(exists ? dimensions(file) : null),
     source_duration: extra.source_duration ?? null,
     ...(extra.section ? { section: extra.section } : {}),
     bytes: exists ? fs.statSync(file).size : null,
@@ -520,6 +544,9 @@ function printReport(result) {
   for (const { file, columns, rows } of result.sheets ?? []) {
     lines.push(`sheet: ${file} (${columns}x${rows})`);
   }
+  if (result.note) {
+    lines.push(`note: ${result.note}`);
+  }
   process.stdout.write(`\n${theme.title("Delivered")}\n${lines.join("\n")}\n`);
 }
 
@@ -569,10 +596,11 @@ function printHelp() {
       "\n" +
       "  Times in transcripts and frame names are always the original media's, even with --section.\n" +
       "  A local FILE is never re-downloaded: grabit cuts, transcribes or extracts frames from it.\n" +
+      "  A saved clip starts again at 0, so pass --section and --sheet together on the original.\n" +
       "\n" +
       "Output and access:\n" +
-      "  --json                  One JSON result on stdout: {ok, kind, files, transcript?, frames?, sheets?}\n" +
-      "                          or {ok:false, error, hint}\n" +
+      "  --json                  One JSON result on stdout: {ok, kind, files, transcript?, frames?, sheets?, note?}\n" +
+      "                          or {ok:false, error, hint}; video files carry width and height\n" +
       "  --cookies-from-browser NAME  Use browser cookies (e.g. chrome) for 403s or sign-in walls\n" +
       "  --playlist              Allow playlist downloads (default: single item)\n" +
       "  --no-open               Don't open the output folder when finished\n" +
@@ -803,7 +831,7 @@ async function main(argv = process.argv) {
     if (!local && cropsClip(download)) {
       fetched.files = fetched.files.map((entry) => {
         const file = cropClip(entry.file, stemOf(entry.file), null, download);
-        return { ...entry, file, duration: measureDuration(file), bytes: fs.statSync(file).size };
+        return { ...entry, file, duration: measureDuration(file), ...dimensions(file), bytes: fs.statSync(file).size };
       });
     }
 
@@ -834,6 +862,11 @@ async function main(argv = process.argv) {
     }
     if (download.sheet) {
       result.sheets = makeSheets(result.frames.dir, fetched.stem);
+    }
+
+    const looksAtPicture = download.frames || download.sheet || download.transcript;
+    if (local && !download.section && looksAtPicture && CLIP_NAME.test(path.basename(source, path.extname(source)))) {
+      result.note = "This file looks like a clip, so times start at 0 here. For the original's times, pass the original link or file with --section.";
     }
 
     if (download.json) {
