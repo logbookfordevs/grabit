@@ -13,6 +13,7 @@ const {
   collapseRepeats,
   cuesInWindow,
   detectLanguage,
+  findWhisperModel,
   formatSrt,
   parseSrt,
   pickCaptions,
@@ -39,10 +40,11 @@ const DEFAULT_ARGS = {
   crop: null,
   zoom: null,
   sheet: false,
+  info: false,
 };
 
 const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--lang", "--cookies-from-browser"];
-const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help"];
+const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--info", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help"];
 const CLIP_NAME = / \((\d+h)?\d+m\d\ds-((\d+h)?\d+m\d\ds|end)\)( crop)?$/;
 
 const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
@@ -182,6 +184,10 @@ function parseArgs(argv) {
         die(`--zoom expects a factor up to 8, like 2 or 3 (got ${rest[i] ?? "nothing"})`);
       }
       args.zoom = zoom;
+      continue;
+    }
+    if (arg === "--info") {
+      args.info = true;
       continue;
     }
     if (arg === "--sheet") {
@@ -427,13 +433,84 @@ function downloadCaptions(download, outputDir, work, choice) {
   );
 }
 
+// Hears only the start of what was asked for, into the work folder that is deleted on exit.
+function hearLanguage(download, work) {
+  const sample = fs.mkdtempSync(path.join(work, "sample-"));
+  const resultsFile = path.join(sample, "results.jsonl");
+  const start = download.section?.start ?? 0;
+  const end = Math.min(download.section?.end ?? Infinity, start + 30);
+  try {
+    findWhisperModel();
+    runYtDlp(
+      buildYtDlpArgs({
+        url: download.url,
+        outputDir: sample,
+        noPlaylist: true,
+        cookiesFromBrowser: download.cookiesFromBrowser,
+        quiet: true,
+        section: { start, end },
+        resultsFile,
+      }),
+      { quiet: true }
+    );
+    const [audio] = parseResults(fs.readFileSync(resultsFile, "utf8"));
+    return audio ? detectLanguage(audio.file) : null;
+  } catch {
+    return null;
+  } finally {
+    fs.rmSync(sample, { recursive: true, force: true });
+  }
+}
+
+function describeMedia(download, local, source) {
+  if (local) {
+    const duration = measureDuration(source);
+    if (duration === null) {
+      throw unreadableMedia(source);
+    }
+    return { title: path.basename(source, path.extname(source)), duration, ...dimensions(source), language: null, captions: [], id: null, url: null, site: "local" };
+  }
+  const info = readMetadata(download);
+  return {
+    title: info.title ?? null,
+    duration: info.duration ?? null,
+    ...(info.width && info.height ? { width: info.width, height: info.height } : {}),
+    language: info.language ?? null,
+    captions: captionLanguages(info),
+    id: info.id ?? null,
+    url: info.webpage_url ?? download.url,
+    site: info.extractor ?? null,
+  };
+}
+
+function printInfo({ title, duration, width, height, language, captions }) {
+  const rows = [
+    ["title", title],
+    ["duration", duration === null ? "unknown" : `${duration}s`],
+    ...(width ? [["size", `${width}x${height}`]] : []),
+    ["language", language ?? "not stated"],
+    ["captions", captions.join(", ") || "none"],
+  ];
+  process.stdout.write(`${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n`);
+}
+
+function unreadableMedia(source) {
+  return new GrabitError(`not a media file ffprobe can read: ${source}`, hasFfprobe() ? "Check that the file is complete audio or video." : "Install ffmpeg (brew install ffmpeg).");
+}
+
 function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   const wantsCaptions = download.transcript || download.captionsOnly;
   const info = wantsCaptions ? readMetadata(download) : null;
   const available = info ? captionLanguages(info) : [];
   let choice = info ? pickCaptions(info, download.lang) : null;
   if (download.captionsOnly && !choice) {
-    throw missingCaptions(available, download.lang);
+    const unstated = !download.lang && !info.language && available.length > 0;
+    const spoken = unstated ? hearLanguage(download, work) : null;
+    choice = spoken ? pickCaptions(info, spoken) : null;
+    if (!choice) {
+      throw missingCaptions(available, download.lang);
+    }
+    choice.detectedBy = "whisper";
   }
 
   const resultsFile = path.join(work, "results.jsonl");
@@ -494,7 +571,7 @@ function useLocalFile(download, outputDir, source) {
   const title = path.basename(source, path.extname(source));
   const sourceDuration = measureDuration(source);
   if (sourceDuration === null) {
-    throw new GrabitError(`not a media file ffprobe can read: ${source}`, hasFfprobe() ? "Check that the file is complete audio or video." : "Install ffmpeg (brew install ffmpeg).");
+    throw unreadableMedia(source);
   }
 
   const stem = path.join(outputDir, download.section ? `${safeName(title)} ${sectionLabel(download.section)}` : safeName(title));
@@ -585,6 +662,7 @@ function printHelp() {
       "  -o, --output DIR        Output directory (default: ~/Downloads)\n" +
       "\n" +
       "Looking at it:\n" +
+      "  --info                  Title, duration, size and caption languages; saves nothing\n" +
       "  --transcript            SRT next to the media: the site's captions, else local whisper\n" +
       "  --captions-only         Just the site's captions, no media (links only)\n" +
       "  --lang CODE             Caption/speech language, like en or pt (default: the video's own)\n" +
@@ -772,6 +850,34 @@ async function promptForDownload(args) {
   }
 }
 
+function reportInfo(download) {
+  const extras = [download.video, download.section, download.transcript, download.captionsOnly, download.frames, download.sheet, download.crop, download.zoom];
+  if (extras.some(Boolean)) {
+    die("--info only looks the media up, so it can't be combined with options that save or change it");
+  }
+  const local = !isUrl(download.url);
+  const source = local ? path.resolve(download.url) : null;
+  if (local && !fs.existsSync(source)) {
+    die(`not a URL or an existing file: ${download.url}`);
+  }
+  if (!local && !hasYtDlp()) {
+    die("yt-dlp not found on PATH", 1, "Install it with brew install yt-dlp.");
+  }
+  try {
+    const info = describeMedia(download, local, source);
+    if (download.json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, kind: "info", files: [], info })}\n`);
+      return;
+    }
+    printInfo(info);
+  } catch (error) {
+    if (error instanceof GrabitError) {
+      die(error.message, 1, error.hint);
+    }
+    throw error;
+  }
+}
+
 async function main(argv = process.argv) {
   const ownArgs = argv.slice(2);
   const passthroughStart = ownArgs.indexOf("--");
@@ -798,6 +904,11 @@ async function main(argv = process.argv) {
   }
 
   const download = args.interactive || !args.url ? await promptForDownload(args) : args;
+  if (download.info) {
+    reportInfo(download);
+    return;
+  }
+
   const outputDir = path.resolve(download.output);
   if (!fs.existsSync(outputDir) || !fs.statSync(outputDir).isDirectory()) {
     die(`output directory does not exist: ${outputDir}`);
@@ -823,6 +934,8 @@ async function main(argv = process.argv) {
   }
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "grabit-"));
+  // die() exits the process, which skips finally blocks.
+  process.once("exit", () => fs.rmSync(work, { recursive: true, force: true }));
   try {
     const fetched = local
       ? useLocalFile(download, outputDir, source)

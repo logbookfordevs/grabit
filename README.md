@@ -57,7 +57,8 @@ Options:
 - `-o, --output` Output directory (default: `~/Downloads`)
 - `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name as `(1m30s-2m05s)`, so clips never collide with the full download
 - `--transcript` Save an SRT next to the media: the site's captions in the video's language, else local whisper. When the site doesn't say the language, grabit hears it from the audio first
-- `--captions-only` Just the site's captions, no media (links only). If the video doesn't say its language, the error lists the ones it found for `--lang`
+- `--captions-only` Just the site's captions, no media (links only). If the video doesn't say its language, grabit hears a short sample to pick it (the audio is discarded); without whisper, the error lists the ones it found for `--lang`
+- `--info` Title, duration, size and caption languages of a link or file, saving nothing
 - `--lang CODE` Language for captions and whisper, like `en` or `pt` (default: the video's own)
 - `--frames FPS` Save JPG stills, FPS per second of video (15 on a 4s section = 60), in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
 - `--json` Print one JSON result and nothing else on stdout (see below)

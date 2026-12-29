@@ -4,14 +4,20 @@
 
 ### Added
 
+- `--info` reports the title, duration, size and caption languages of a link or file without saving anything.
 - `--json` reports `width` and `height` for video files, and a `note` when the file being analyzed is a saved clip whose times start at 0.
 - Options also accept `--name=value`, and a mistyped option gets a hint.
 - `--sheet` makes a contact sheet with the time under each still: alone, an overview of the whole video or `--section`; with `--frames`, every one of those stills, 36 per sheet.
 - `--crop X,Y,W,H` and `--zoom FACTOR` cut out and enlarge part of the picture: the stills with `--frames` or `--sheet`, or a `crop.mp4` copy with `--video`.
 
+### Changed
+
+- `--captions-only` on a video that doesn't state its language now hears a short sample with whisper and fetches the matching captions, instead of stopping with an error.
+
 ### Fixed
 
 - `--help` no longer prints color codes when its output isn't a terminal.
+- Failed runs no longer leave their temporary folder behind.
 
 ## 1.0.1 - 2026-12-28
 
