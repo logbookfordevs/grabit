@@ -35,6 +35,7 @@ const FAKE_WHISPER = `#!/usr/bin/env node
 const fs = require("fs");
 const argv = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(["whisper-cli", ...argv]) + "\\n");
+if (argv.includes("--help")) process.exit(0);
 if (argv.includes("-dl")) { process.stderr.write("whisper_full_with_state: auto-detected language: en (p = 0.98)\\n"); process.exit(0); }
 fs.writeFileSync(argv[argv.indexOf("-of") + 1] + ".srt", "1\\n00:00:01,000 --> 00:00:02,000\\nhello from whisper\\n");
 `;
