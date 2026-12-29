@@ -54,6 +54,7 @@ Options:
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `--sheet` A contact sheet with the time under each still, left to right, top to bottom. Alone, it spreads up to 36 stills over the whole video or `--section`; with `--frames`, it lays all of those out, 36 per sheet
 - `--crop X,Y,W,H` and `--zoom FACTOR` Keep only that area, or enlarge it. With `--frames` or `--sheet` they apply to the stills; without it, `--video` saves a `<name> crop.mp4` copy
+- `grabit doctor` Check that yt-dlp, ffmpeg and whisper are there, with the command for whatever is missing
 - `grabit update` Update grabit from npm. A source checkout or another package manager gets the command to run instead. yt-dlp is updated separately
 - `-v, --version` Show the installed version
 - `-o, --output` Output directory (default: `~/Downloads`)

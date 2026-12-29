@@ -731,6 +731,57 @@ test("update runs npm only for a copy npm installed, and only when there is some
   });
 });
 
+function onlyOnPath(dir, ...argv) {
+  const bin = path.join(dir, "bin");
+  if (!fs.existsSync(path.join(bin, "node"))) {
+    fs.symlinkSync(process.execPath, path.join(bin, "node"));
+  }
+  return spawnSync(process.execPath, [CLI, ...argv, "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: dir, PATH: bin, GRABIT_WHISPER_MODEL: "", FAKE_YTDLP: JSON.stringify({ media: { to: path.join(dir, "out", "Zoo.webm") }, info: { title: "Zoo" } }), FAKE_LOG: path.join(dir, "calls.log") },
+  });
+}
+
+test("without ffmpeg, a video download warns and doctor says what to install", () => {
+  withSandbox({}, ({ dir, out }) => {
+    const saved = JSON.parse(onlyOnPath(dir, "https://youtu.be/abc", "-o", out, "--video").stdout);
+    assert.equal(saved.ok, true);
+    assert.match(saved.warning, /ffmpeg not found/);
+
+    const report = JSON.parse(onlyOnPath(dir, "doctor").stdout);
+    assert.equal(report.ready, false);
+    const byName = Object.fromEntries(report.checks.map((check) => [check.name, check]));
+    assert.equal(byName["yt-dlp"].found, true);
+    assert.equal(byName.ffmpeg.fix, "brew install ffmpeg");
+    assert.equal(byName["whisper model"].fix, "grabit models install large-v3-turbo");
+
+    const source = path.join(dir, "a.wav");
+    fs.writeFileSync(source, "x");
+    assert.equal(JSON.parse(onlyOnPath(dir, source, "-o", out).stdout).error, "ffprobe not found on PATH");
+  });
+});
+
+test("sections shorter than a second get their own files, and one past the end says so", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const run = (...argv) => JSON.parse(grabit(source, "-o", out, "--json", ...argv).stdout);
+
+    assert.equal(run("--section", "2-2.4").files[0].file, path.join(out, "ramp (0m02s-0m02.4s).mp3"));
+    assert.equal(run("--section", "2.5-2.9").files[0].file, path.join(out, "ramp (0m02.5s-0m02.9s).mp3"));
+    for (const extra of [[], ["--sheet"]]) {
+      assert.equal(run("--section", "20-30", ...extra).error, "--section starts at 0:20, but the video is 0:04 long");
+    }
+  });
+});
+
+test("a link's section past the end explains itself instead of blaming ffmpeg", () => {
+  withSandbox({ exit: 0, meta: { duration: 19 }, info: { title: "Zoo", duration: 19 }, media: { to: "$OUT/Zoo.mp3" }, stubProbe: true }, ({ out, grabit }) => {
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--section", "40-50", "--json").stdout);
+    assert.equal(result.error, "--section starts at 0:40, but the video is 0:19 long");
+  });
+  assert.equal(explainFailure("ERROR: ffmpeg exited with code 234\n").hint, null);
+});
+
 test("local inputs are validated before any work", () => {
   withSandbox({}, ({ out, grabit }) => {
     assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);

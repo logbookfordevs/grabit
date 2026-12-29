@@ -4,8 +4,16 @@
 
 ### Added
 
+- `grabit doctor` checks yt-dlp, ffmpeg, ffprobe, whisper and its model, and says how to install what is missing.
+- A video downloaded without ffmpeg now comes with a `warning` instead of passing as a normal success.
 - `-v` / `--version` shows the installed version.
 - `grabit update` installs the latest release with npm when npm installed grabit, and otherwise says what to run. It also reminds you to update yt-dlp when downloads fail.
+
+### Fixed
+
+- Sections shorter than a second apart, like 2-2.4 and 2.5-2.9, no longer share a file name and overwrite each other.
+- A `--section` that starts past the end now says how long the video is.
+- A missing `ffprobe` is reported as such, not as an unreadable file.
 
 ## 1.1.0 - 2026-12-29
 

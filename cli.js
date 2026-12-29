@@ -7,6 +7,7 @@ const readline = require("readline/promises");
 const { spawnSync } = require("child_process");
 
 const { version } = require("./package.json");
+const { doctor, hasFfmpeg } = require("./lib/doctor");
 const { GrabitError } = require("./lib/errors");
 const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
@@ -48,7 +49,7 @@ const DEFAULT_ARGS = {
 
 const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--lang", "--cookies-from-browser"];
 const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--info", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help", "--version"];
-const CLIP_NAME = / \((\d+h)?\d+m\d\ds-((\d+h)?\d+m\d\ds|end)\)( crop)?$/;
+const CLIP_NAME = / \((\d+h)?\d+m\d\d(\.\d+)?s-((\d+h)?\d+m\d\d(\.\d+)?s|end)\)( crop)?$/;
 
 const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
 const GLOB_CHARACTERS = "[\\[\\]*?]";
@@ -58,7 +59,7 @@ const FAILURE_HINTS = [
   [/HTTP Error 404|Unable to download webpage/i, "Check the URL; the page wasn't found or couldn't be reached."],
   [/Unsupported URL/i, "The site isn't supported by yt-dlp; check the link points at the media page."],
   [/Requested format is not available/i, "Drop custom -f/-S passthrough options or try without --mp4."],
-  [/ffmpeg|ffprobe/i, "Install ffmpeg (brew install ffmpeg); it's needed for MP3 and merging video."],
+  [/(ffmpeg|ffprobe).*(not found|not installed)/i, "Install ffmpeg (brew install ffmpeg); it's needed for MP3 and merging video."],
   [/(Video|video is) unavailable|Private video|removed/i, "The media is unavailable from here; it may be private, removed or region-locked."],
 ];
 
@@ -267,10 +268,10 @@ function parseSection(value) {
 }
 
 function formatTimeLabel(seconds) {
-  const whole = Math.floor(seconds);
+  const [whole, fraction] = (Math.round(seconds * 1000) / 1000).toString().split(".").map((part, i) => (i ? `.${part}` : Number(part)));
   const h = Math.floor(whole / 3600);
   const m = Math.floor((whole % 3600) / 60);
-  const sec = String(whole % 60).padStart(2, "0");
+  const sec = `${String(whole % 60).padStart(2, "0")}${fraction ?? ""}`;
   return h ? `${h}h${String(m).padStart(2, "0")}m${sec}s` : `${m}m${sec}s`;
 }
 
@@ -514,8 +515,38 @@ function printInfo({ title, duration, width, height, language, captions }) {
   process.stdout.write(`${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n`);
 }
 
+function clockTime(seconds) {
+  const tenths = Math.round(seconds * 10);
+  const rest = (tenths % 600) / 10;
+  return `${Math.floor(tenths / 600)}:${rest < 10 ? "0" : ""}${rest}`;
+}
+
+function assertSectionStarts(section, duration) {
+  if (section && duration && section.start >= duration) {
+    throw new GrabitError(`--section starts at ${clockTime(section.start)}, but the video is ${clockTime(duration)} long`, "Pick a start before the end.");
+  }
+}
+
+// yt-dlp only reports an ffmpeg exit code for a section past the end, so ask for the duration afterwards.
+function downloadSection(download, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (download.section) {
+      let duration = null;
+      try {
+        duration = readMetadata(download).duration;
+      } catch {}
+      assertSectionStarts(download.section, duration);
+    }
+    throw error;
+  }
+}
+
 function unreadableMedia(source) {
-  return new GrabitError(`not a media file ffprobe can read: ${source}`, hasFfprobe() ? "Check that the file is complete audio or video." : "Install ffmpeg (brew install ffmpeg).");
+  return hasFfprobe()
+    ? new GrabitError(`not a media file ffprobe can read: ${source}`, "Check that the file is complete audio or video.")
+    : new GrabitError("ffprobe not found on PATH", "Install ffmpeg (brew install ffmpeg).");
 }
 
 function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
@@ -539,26 +570,29 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   }
 
   const resultsFile = path.join(work, "results.jsonl");
-  runYtDlp(
-    buildYtDlpArgs({
-      url: download.url,
-      outputDir,
-      noPlaylist: download.noPlaylist,
-      cookiesFromBrowser: download.cookiesFromBrowser,
-      video: download.video,
-      mp4: download.mp4,
-      quiet,
-      progress,
-      passthrough: download.passthrough,
-      section: download.section,
-      resultsFile: download.captionsOnly ? null : resultsFile,
-      captions: choice ? { ...choice, dir: work } : null,
-      skipMedia: download.captionsOnly,
-    }),
-    { quiet }
+  downloadSection(download, () =>
+    runYtDlp(
+      buildYtDlpArgs({
+        url: download.url,
+        outputDir,
+        noPlaylist: download.noPlaylist,
+        cookiesFromBrowser: download.cookiesFromBrowser,
+        video: download.video,
+        mp4: download.mp4,
+        quiet,
+        progress,
+        passthrough: download.passthrough,
+        section: download.section,
+        resultsFile: download.captionsOnly ? null : resultsFile,
+        captions: choice ? { ...choice, dir: work } : null,
+        skipMedia: download.captionsOnly,
+      }),
+      { quiet }
+    )
   );
 
   const files = download.captionsOnly ? [] : parseResults(fs.existsSync(resultsFile) ? fs.readFileSync(resultsFile, "utf8") : "", download.section);
+  assertSectionStarts(download.section, files[0]?.source_duration ?? info?.duration);
   if (!download.captionsOnly && files.length === 0) {
     throw new GrabitError("yt-dlp finished without reporting a downloaded file", "A passthrough option may have skipped the download (e.g. --simulate).");
   }
@@ -598,6 +632,7 @@ function useLocalFile(download, outputDir, source) {
   if (sourceDuration === null) {
     throw unreadableMedia(source);
   }
+  assertSectionStarts(download.section, sourceDuration);
 
   const stem = path.join(outputDir, download.section ? `${safeName(title)} ${sectionLabel(download.section)}` : safeName(title));
   let media = source;
@@ -650,6 +685,9 @@ function printReport(result) {
   for (const { file, columns, rows } of result.sheets ?? []) {
     lines.push(`sheet: ${file} (${columns}x${rows})`);
   }
+  if (result.warning) {
+    lines.push(`${theme.warning("warning")}: ${result.warning}`);
+  }
   if (result.note) {
     lines.push(`note: ${result.note}`);
   }
@@ -683,6 +721,7 @@ function printHelp() {
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
       "Usage: grabit <URL or FILE> [options] [-- YT_DLP_OPTIONS...]\n" +
       "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
+      "       grabit doctor      Check yt-dlp, ffmpeg and whisper\n" +
       "       grabit update      Update grabit itself from npm\n" +
       "       grabit models list | install <name>   Whisper models, like large-v3-turbo or base\n" +
       "\n" +
@@ -708,7 +747,7 @@ function printHelp() {
       "  A saved clip starts again at 0, so pass --section and --sheet together on the original.\n" +
       "\n" +
       "Output and access:\n" +
-      "  --json                  One JSON result on stdout: {ok, kind, files, transcript?, frames?, sheets?, note?}\n" +
+      "  --json                  One JSON result on stdout: {ok, kind, files, transcript?, frames?, sheets?, note?, warning?}\n" +
       "                          or {ok:false, error, hint}; video files carry width and height\n" +
       "  --cookies-from-browser NAME  Use browser cookies (e.g. chrome) for 403s or sign-in walls\n" +
       "  --playlist              Allow playlist downloads (default: single item)\n" +
@@ -948,6 +987,21 @@ function runModels(argv) {
   }
 }
 
+function runDoctor(argv) {
+  if (argv.some((arg) => arg !== "--json")) {
+    die("`grabit doctor` takes no options besides --json");
+  }
+  const report = doctor();
+  if (jsonMode) {
+    process.stdout.write(`${JSON.stringify({ ok: true, kind: "doctor", ...report })}\n`);
+    return;
+  }
+  const lines = report.checks.map(({ name, found, version, required, fix, for: use }) =>
+    found ? `ok       ${name} ${version ?? ""}` : `${required ? "missing " : "optional"} ${name} (for ${use}): ${fix}`
+  );
+  process.stdout.write(`${lines.join("\n")}\n${report.ready ? "Ready." : "Install what's missing, then run grabit doctor again."}\n`);
+}
+
 function runUpdate(argv) {
   if (argv.some((arg) => arg !== "--json")) {
     die("`grabit update` takes no options besides --json");
@@ -980,6 +1034,10 @@ async function main(argv = process.argv) {
   const beforePassthrough = passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart);
   if (beforePassthrough.some((arg) => arg === "-v" || arg === "--version")) {
     process.stdout.write(jsonMode ? `${JSON.stringify({ ok: true, version })}\n` : `${version}\n`);
+    return;
+  }
+  if (ownArgs[0] === "doctor") {
+    runDoctor(ownArgs.slice(1));
     return;
   }
   if (ownArgs[0] === "update") {
@@ -1088,6 +1146,10 @@ async function main(argv = process.argv) {
     const looksAtPicture = download.frames || download.sheet || download.transcript;
     if (local && !download.section && looksAtPicture && CLIP_NAME.test(path.basename(source, path.extname(source)))) {
       result.note = "This file looks like a clip, so times start at 0 here. For the original's times, pass the original link or file with --section.";
+    }
+
+    if (!local && download.video && !download.captionsOnly && !hasFfmpeg()) {
+      result.warning = "ffmpeg not found, so yt-dlp couldn't merge the best video with its audio and the duration and size are unknown. Install it (brew install ffmpeg) and download again.";
     }
 
     if (download.json) {
