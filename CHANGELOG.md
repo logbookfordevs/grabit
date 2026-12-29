@@ -2,6 +2,8 @@
 
 ## Next Release
 
+## 1.2.0 - 2026-12-29
+
 ### Added
 
 - `--max-res 720` limits how large a video is downloaded. The limit goes into the file name, like `(max 720p)`.
