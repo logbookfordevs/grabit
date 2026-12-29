@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>grabit é mesmo agent-friendly?</title>
-<meta name="claude:search" content="Comparativo prático entre a ferramenta de linha de comando grabit e yt-dlp, ffmpeg e whisper usados direto, do ponto de vista de um agente. Tem tarefas lado a lado, tamanho das respostas, folhas de contato e as falhas encontradas.">
+<meta name="claude:search" content="Comparativo prático entre a ferramenta de linha de comando grabit e yt-dlp, ffmpeg e whisper usados direto, do ponto de vista de um agente. Tem tarefas lado a lado, tamanho das respostas, folhas de contato um teste às cegas com agentes e as falhas encontradas.">
 <style>
 /* uma coluna de leitura; comparações em duas colunas que empilham no celular */
 :root{--bg:#f6f4ef;--card:#fff;--ink:#1d2326;--muted:#5d686c;--line:#d8d5cc;--sea:#0f6e68;--warn:#a4481f;--code:#eeebe3}
@@ -42,29 +42,66 @@ img{max-width:100%;height:auto;border-radius:6px;display:block}
 <body>
 <main>
 <h1>O grabit é mesmo agent-friendly?</h1>
-<p class="verdict">Sim. Para baixar, cortar, transcrever e olhar um vídeo, o agente escreve menos, lê respostas muito menores e recebe erros que dizem o que fazer. As falhas da primeira rodada foram corrigidas; o que ainda falta está no fim.</p>
-<p class="muted">Revisado em 29/12/2026 com o grabit 1.1.1 publicado no npm, yt-dlp 2026.12.12, ffmpeg 9.1 (Homebrew) e whisper-cli com o modelo base, em um Mac. Uma execução por caso. Nenhum agente foi testado às cegas; isto mede o que ele precisa escrever e o que recebe de volta.</p>
+<p class="verdict">Sim, e agora com teste às cegas. Agentes que nunca viram o grabit resolveram as cinco tarefas só com o <code>--help</code>. O que os atrapalhou na primeira rodada foi corrigido, e na segunda eles fizeram quase metade das chamadas.</p>
+<p class="muted">Revisado em 29/12/2026 com o grabit 1.2.0, yt-dlp 2026.12.12, ffmpeg 9.1 (Homebrew) e whisper-cli com o modelo base, em um Mac.</p>
+
+<h2>O teste às cegas</h2>
+<p>Cinco tarefas com resposta conhecida: achar uma senha falada e a hora dela, achar quando uma etiqueta pequena muda, dizer quando um pássaro sai do galho, salvar a legenda de um trecho e salvar um clipe para celular. Dois modelos (Claude Sonnet 5.6 e GPT-6.1 Terra) fizeram com e sem o grabit.</p>
+<div class="scroll"><table>
+<tr><th>Dois agentes somados</th><th>Acertos</th><th>Chamadas</th><th>Erros</th><th>Espera pelas ferramentas</th></tr>
+<tr><td>grabit, 1ª rodada</td><td>10 de 10</td><td>36</td><td>1</td><td>296 s</td></tr>
+<tr><td>grabit, 2ª rodada, já corrigido</td><td>10 de 10</td><td>20</td><td>0</td><td>118 s</td></tr>
+<tr><td>yt-dlp, ffmpeg e whisper direto</td><td>10 de 10, com ressalvas</td><td>cerca de 50</td><td>1</td><td>não medida</td></tr>
+</table></div>
+<p style="margin-top:12px">As ressalvas: sem o grabit, um agente digitou a legenda à mão em uma fala só, com tempos aproximados, e o outro corrigiu palavras por conta própria. Um dos clipes saiu sem áudio. Com o grabit, os quatro partiram da legenda do site e entregaram o clipe com som.</p>
+<p>O caminho direto não foi lento: os dois agentes terminaram em menos de dois minutos. A vantagem do grabit aqui foi o que foi entregue e o trabalho evitado, não a velocidade.</p>
+<p class="muted">São só dois agentes por caso, uma execução cada, e eu escrevi as tarefas. As chamadas sem o grabit foram contadas no histórico das conversas, porque o registro automático falhou nelas. A 2ª rodada usou uma versão intermediária, antes das legendas curtas e do <code>--frames changes</code>.</p>
+
+<h3>O que eles acharam, e como ficou</h3>
+<div class="scroll"><table>
+<tr><th>Tropeço</th><th>Agora</th></tr>
+<tr><td>Uma fala de 0:52 aparecia em uma legenda de 0:30 a 0:57. Só achar a hora custou 16 das 36 chamadas</td><td>O grabit separa a fala nas pausas: a mesma frase sai de 0:52,3 a 0:55,8</td></tr>
+<tr><td>“Quando esta área muda?” pedia uma folha geral, outra detalhada e comparação a olho</td><td><code>--frames changes --crop …</code> responde em uma imagem</td></tr>
+<tr><td><code>--frames 1 --sheet</code> baixava em 4K e levava 107 s</td><td>No máximo 1080p quando é só para olhar: cerca de 35 s</td></tr>
+<tr><td><code>-o</code> em pasta que não existe dava erro</td><td>A pasta é criada</td></tr>
+<tr><td>Sobravam clipes e MP3 que ninguém pediu</td><td>Olhar ou transcrever um arquivo local não deixa clipe</td></tr>
+<tr><td>Não dava para confirmar o formato nem o modelo usado</td><td>O JSON traz <code>codecs</code> e <code>model</code></td></tr>
+</table></div>
+<div class="two" style="margin-top:14px"><div><b>A etiqueta muda em 0:47,40</b><img src="changes-label.jpg" alt="Quatro quadros do canto do vídeo: LOTE 17 em 0:00 e 0:08,33, LOTE 42 em 0:47,40 e 0:55"></div>
+<div><b>O comando</b><pre>grabit video.mp4 --frames changes \
+  --crop 70%,80%,30%,20% \
+  --sheet --json</pre><p style="margin-top:12px">Num filme inteiro, sem <code>--crop</code>, sobram os cortes de cena. Os quadros de 0:08 e 0:55 são ruído de compressão: aparecem, mas a imagem mostra que nada mudou.</p></div></div>
+
+<h3>O que uma revisão de código achou</h3>
+<p>Um terceiro modelo (GPT-6.2 Sol) procurou resultados enganosos e reproduziu 11 defeitos. Os mais sérios, todos corrigidos e com teste:</p>
+<div class="scroll"><table>
+<tr><th>Defeito</th><th>Agora</th></tr>
+<tr><td>Dois links com o mesmo título: o segundo voltava como sucesso, com o vídeo do primeiro</td><td>O segundo ganha o id no nome</td></tr>
+<tr><td>Uma legenda editada à mão era sobrescrita, e um recorte que falhava zerava o arquivo existente</td><td>O que o grabit não criou não é tocado</td></tr>
+<tr><td><code>--mp4</code> podia entregar VP9 dentro do MP4</td><td>Converte para H.264 e AAC</td></tr>
+<tr><td>Trecho depois do fim virava um arquivo vazio com <code>ok: true</code></td><td>Erro explicando</td></tr>
+</table></div>
 
 <h2>Quanto o agente precisa ler</h2>
 <p>Tamanho da saída em bytes. Menor é melhor, porque tudo isso entra no contexto.</p>
 <h3>Aprender a ferramenta (--help)</h3>
-<div class="bar"><span>grabit</span><div><i style="width:4.1%"></i></div><span>2.756</span></div>
+<div class="bar"><span>grabit</span><div><i style="width:5%"></i></div><span>3.330</span></div>
 <div class="bar"><span>yt-dlp + ffmpeg</span><div><i class="raw" style="width:100%"></i></div><span>67.028</span></div>
 <p class="muted">O <code>ffmpeg -h</code> (4.456 bytes) é só o resumo; a sintaxe dos filtros nem aparece nele.</p>
-<h3>Baixar 10 s de um vídeo, com corte preciso</h3>
-<div class="bar"><span>grabit --json</span><div><i style="width:5.7%"></i></div><span>522</span></div>
+<h3>Baixar 10 s de um vídeo em MP4, com corte preciso</h3>
+<div class="bar"><span>grabit --json</span><div><i style="width:5.8%"></i></div><span>528</span></div>
 <div class="bar"><span>yt-dlp</span><div><i class="raw" style="width:100%"></i></div><span>9.080</span></div>
 <h3>Vídeo indisponível</h3>
 <div class="bar"><span>grabit --json</span><div><i style="width:40%"></i></div><span>162</span></div>
 <div class="bar"><span>yt-dlp</span><div><i class="raw" style="width:100%"></i></div><span>406</span></div>
-<p class="muted">As respostas do yt-dlp e do ffmpeg são da primeira rodada, no mesmo dia e com as mesmas versões. Não comparamos velocidade.</p>
+<p class="muted">A resposta para vídeo indisponível e as do yt-dlp e do ffmpeg são da primeira rodada, no mesmo dia e com as mesmas versões. Não comparamos velocidade.</p>
 
 <h2>Lado a lado</h2>
 <h3>Folha de contato de um trecho, a partir do link</h3>
 <div class="two">
 <div><b>grabit: 1 comando</b><pre>grabit URL --section 1:00-1:10 \
-  --sheet --json -- \
-  -S vcodec:h264,res:720</pre></div>
+  --sheet --json
+# já limita a 720p</pre></div>
 <div><b>Direto: 2 comandos</b><pre>yt-dlp --no-playlist \
   --download-sections '*60-70' \
   --force-keyframes-at-cuts \
@@ -88,7 +125,7 @@ ffmpeg -i video.mp4 -vf \
 <div><b>grabit: acerta o trecho e o idioma</b><pre>grabit URL --captions-only \
   --section 5-15 --json
 # ouve o idioma: en
-# 4 falas, de 5,3 s a 15,7 s</pre></div>
+# 4 falas, de 5,3 s a 15 s</pre></div>
 <div><b>yt-dlp: ignora o trecho nas legendas</b><pre>yt-dlp --skip-download --write-subs \
   --sub-langs en --convert-subs srt \
   --download-sections '*5-15' URL
@@ -100,12 +137,13 @@ ffmpeg -i video.mp4 -vf \
 <div class="scroll"><table>
 <tr><th>No grabit</th><th>Direto seria</th><th>O que ele resolve</th></tr>
 <tr><td>link, sem opções</td><td><code>yt-dlp -x --audio-format mp3 --audio-quality 0</code></td><td>Padrões já escolhidos</td></tr>
-<tr><td><code>--video</code>, <code>--mp4</code></td><td><code>-S</code>, <code>--merge-output-format</code>, <code>--remux-video</code></td><td>Não precisa conhecer codecs</td></tr>
+<tr><td><code>--video</code>, <code>--mp4</code>, <code>--max-res</code></td><td><code>-S</code>, <code>--merge-output-format</code>, <code>--remux-video</code></td><td>Não precisa conhecer codecs, e converte se o site não tiver H.264</td></tr>
 <tr><td><code>--section</code></td><td><code>--download-sections</code> (link) ou <code>-ss/-to</code> (arquivo)</td><td>Mesma opção para link e arquivo, nome próprio para o clipe</td></tr>
-<tr><td><code>--transcript</code></td><td>yt-dlp para legendas, ou ffmpeg para WAV e whisper-cli</td><td>Escolhe a fonte e mantém o relógio do original</td></tr>
+<tr><td><code>--transcript</code></td><td>yt-dlp para legendas, ou ffmpeg para WAV e whisper-cli</td><td>Escolhe a fonte, acha onde há fala e mantém o relógio do original</td></tr>
 <tr><td><code>--frames</code></td><td><code>ffmpeg -vf select…</code> e renomear</td><td>Cada arquivo leva seu tempo no nome</td></tr>
+<tr><td><code>--frames changes</code></td><td><code>select='gt(scene,…)'</code>, testando limites</td><td>Escolhe os maiores saltos sem precisar acertar um limite</td></tr>
 <tr><td><code>--sheet</code></td><td><code>tile</code>, com cálculo de fps e grade</td><td>Tempo em cada quadro, que este ffmpeg não escreve (sem <code>drawtext</code>)</td></tr>
-<tr><td><code>--crop</code>, <code>--zoom</code></td><td><code>crop=L:A:X:Y,scale=…</code></td><td>Erro se o recorte sai da imagem, em vez de deslocar calado</td></tr>
+<tr><td><code>--crop</code>, <code>--zoom</code></td><td><code>crop=L:A:X:Y,scale=…</code></td><td>Aceita porcentagem, e dá erro se o recorte sai da imagem, em vez de deslocar calado</td></tr>
 <tr><td><code>--info</code></td><td><code>yt-dlp -J</code> ou <code>ffprobe</code></td><td>Título, duração, tamanho e idiomas de legenda, sem baixar</td></tr>
 <tr><td><code>models list / install</code></td><td><code>curl</code> no Hugging Face</td><td>Retoma o download e confere o SHA-256</td></tr>
 <tr><td><code>doctor</code>, <code>update</code>, <code>--version</code></td><td>Conferir cada ferramenta na mão</td><td>Diz o que falta e como instalar</td></tr>
@@ -113,26 +151,13 @@ ffmpeg -i video.mp4 -vf \
 <tr><td><code>-- …</code></td><td>opções do yt-dlp</td><td>Válvula de escape. Não existe equivalente para o ffmpeg</td></tr>
 </table></div>
 
-<h2>O que a primeira rodada achou, e como ficou</h2>
-<div class="scroll"><table>
-<tr><th>Falha</th><th>Na 1.1.1</th></tr>
-<tr><td>Folha de um clipe já cortado zerava o relógio sem aviso</td><td>O JSON traz um <code>note</code> e o help ensina a juntar <code>--section</code> e <code>--sheet</code></td></tr>
-<tr><td><code>--help</code> com códigos de cor fora do terminal</td><td>Sai limpo</td></tr>
-<tr><td>Argumento errado sem dica</td><td><code>--frame</code> responde “Did you mean --frames?” e <code>--section=1-2</code> funciona</td></tr>
-<tr><td><code>--crop</code> sem saber o tamanho do vídeo</td><td>JSON traz <code>width</code> e <code>height</code></td></tr>
-<tr><td>Não dava para só consultar um link</td><td><code>--info</code></td></tr>
-<tr><td>Legendas sem idioma declarado pediam segunda chamada</td><td>O grabit ouve um trecho e escolhe</td></tr>
-</table></div>
+<h2>Limites que ficam</h2>
+<div class="gap"><b>A grafia depende do modelo do whisper</b><p>O modelo base ouviu “girassou azul” no lugar de “girassol azul” em todos os testes. <code>grabit models install large-v3-turbo</code> instala um maior; não o testamos aqui.</p></div>
+<div class="gap"><b>Movimento contínuo não tem um instante único</b><p>Para saber quando o pássaro sai do galho, ainda são duas folhas: uma geral e outra do trecho. As horas em cada quadro tornam isso rápido.</p></div>
+<div class="gap"><b>O aviso de idioma não pega tudo</b><p>Ele cobre baixa confiança e som sem fala. Um palpite errado e confiante, em cima de fala de verdade, passa.</p></div>
+<div class="gap"><b>Legendas do site vêm como são</b><p>Anotações como “(baaaah!!)” continuam no arquivo, porque fazem parte da legenda.</p></div>
+<div class="gap"><b>Outros filtros são ffmpeg direto</b><p>É de propósito: o arquivo salvo já está pronto para isso, e repassar opções criaria dúvida sobre qual das chamadas internas as receberia.</p></div>
 
-<h2>Onde ele ainda pode atrapalhar</h2>
-<div class="gap"><b>Não há opção para limitar a resolução</b><p>Sem <code>-- -S res:720</code>, um link pode baixar muito mais do que o agente precisa para olhar. É preciso conhecer a sintaxe do yt-dlp justamente aqui.</p></div>
-<div class="gap"><b>Um clipe salvo continua começando em 0</b><p>Há aviso, mas ele depende do nome que o grabit deu ao arquivo. Um clipe renomeado não avisa.</p></div>
-<div class="gap"><b>O --crop ainda exige olhar um quadro antes</b><p>O tamanho vem no JSON, mas onde está o que interessa o agente precisa descobrir.</p></div>
-<div class="gap"><b>A detecção de idioma pode errar</b><p>Ela ouve até 30 s. Música ou outra língua no começo do trecho enganam; o JSON diz que foi detectado, e <code>--lang</code> corrige.</p></div>
-<div class="gap"><b>Não há equivalente do “--” para o ffmpeg</b><p>Filtros e análises que o grabit não faz continuam sendo ffmpeg direto.</p></div>
-
-<h2>Próximo passo sugerido</h2>
-<p>A lacuna mais útil de fechar é a resolução, com algo como <code>--max-height 720</code>. E o teste que falta é pôr um agente sem contexto para resolver as mesmas tarefas com e sem o grabit.</p>
 </main>
 </body>
 </html>

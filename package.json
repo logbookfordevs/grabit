@@ -1,6 +1,6 @@
 {
   "name": "@logbookfordevs/grabit",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Media from a link or file for people and agents: MP3 or video, precise sections, transcripts and frames in the original time, with --json output. Built on yt-dlp and ffmpeg.",
   "keywords": [
     "yt-dlp",
@@ -30,7 +30,8 @@
   "files": [
     "cli.js",
     "lib/",
-    "assets/readme-banner.svg"
+    "assets/readme-banner.svg",
+    "assets/vad/"
   ],
   "engines": {
     "node": ">=18"

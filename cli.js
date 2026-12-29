@@ -9,9 +9,10 @@ const { spawnSync } = require("child_process");
 const { version } = require("./package.json");
 const { doctor, hasFfmpeg } = require("./lib/doctor");
 const { GrabitError } = require("./lib/errors");
+const { freeName, remember, untouchedSources } = require("./lib/ledger");
 const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
-const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters } = require("./lib/media");
+const { clipStart, codecs, cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters, playsAnywhere, tagClip } = require("./lib/media");
 const {
   captionLanguages,
   collapseRepeats,
@@ -45,11 +46,17 @@ const DEFAULT_ARGS = {
   zoom: null,
   sheet: false,
   info: false,
+  maxRes: null,
+  keepVideo: false,
 };
 
-const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--lang", "--cookies-from-browser"];
+const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--max-res", "--lang", "--cookies-from-browser"];
 const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--info", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help", "--version"];
 const CLIP_NAME = / \((\d+h)?\d+m\d\d(\.\d+)?s-((\d+h)?\d+m\d\d(\.\d+)?s|end)\)( crop)?$/;
+
+const OVERVIEW_RES = 720;
+const STILLS_RES = 1080;
+const DOUBTFUL_LANGUAGE = 0.6;
 
 const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
 const GLOB_CHARACTERS = "[\\[\\]*?]";
@@ -131,6 +138,9 @@ function parseArgs(argv) {
       args.passthrough = rest.slice(i + 1);
       break;
     }
+    if ((arg === "-o" || VALUE_OPTIONS.includes(arg)) && (!rest[i + 1] || rest[i + 1].startsWith("-"))) {
+      die(`${arg} needs a value (got ${rest[i + 1] ?? "nothing"})`, 1, "Run grabit --help for the options.");
+    }
     if (!args.url && !arg.startsWith("-")) {
       args.url = arg;
       continue;
@@ -146,11 +156,13 @@ function parseArgs(argv) {
     }
     if (arg === "--video") {
       args.video = true;
+      args.keepVideo = true;
       continue;
     }
     if (arg === "--mp4") {
       args.mp4 = true;
       args.video = true;
+      args.keepVideo = true;
       continue;
     }
     if (arg === "--section") {
@@ -168,9 +180,9 @@ function parseArgs(argv) {
     }
     if (arg === "--frames") {
       i += 1;
-      const fps = Number(rest[i]);
-      if (!(fps > 0)) {
-        die(`--frames expects frames per second, like 2 or 12 (got ${rest[i] ?? "nothing"})`);
+      const fps = rest[i] === "changes" ? "changes" : Number(rest[i]);
+      if (fps !== "changes" && !(fps > 0 && Number.isFinite(fps))) {
+        die(`--frames expects frames per second, like 2 or 12, or the word changes (got ${rest[i] ?? "nothing"})`);
       }
       args.frames = fps;
       args.video = true;
@@ -188,6 +200,15 @@ function parseArgs(argv) {
         die(`--zoom expects a factor up to 8, like 2 or 3 (got ${rest[i] ?? "nothing"})`);
       }
       args.zoom = zoom;
+      continue;
+    }
+    if (arg === "--max-res") {
+      i += 1;
+      const res = Number(/^(\d+)p?$/.exec(rest[i] ?? "")?.[1]);
+      if (!(res > 0)) {
+        die(`--max-res expects a resolution, like 720 or 1080 (got ${rest[i] ?? "nothing"})`);
+      }
+      args.maxRes = res;
       continue;
     }
     if (arg === "--info") {
@@ -241,10 +262,11 @@ function parseArgs(argv) {
 }
 
 function parseCrop(value) {
-  const match = /^(\d+),(\d+),(\d+),(\d+)$/.exec(value ?? "");
-  const [x, y, width, height] = match ? match.slice(1).map(Number) : [];
-  if (!(width > 0 && height > 0)) {
-    die(`--crop expects X,Y,WIDTH,HEIGHT in pixels, like 0,400,1280,200 (got ${value ?? "nothing"})`);
+  const parts = (value ?? "").split(",");
+  const valid = parts.length === 4 && parts.every((part) => /^(\d+|\d+(\.\d+)?%)$/.test(part));
+  const [x, y, width, height] = valid ? parts.map((part) => (part.endsWith("%") ? part : Number(part))) : [];
+  if (!(parseFloat(width) > 0 && parseFloat(height) > 0)) {
+    die(`--crop expects X,Y,WIDTH,HEIGHT in pixels or percentages, like 0,400,1280,200 or 0,75%,100%,25% (got ${value ?? "nothing"})`);
   }
   return { x, y, width, height };
 }
@@ -293,15 +315,24 @@ function buildYtDlpArgs({
   resultsFile = null,
   captions = null,
   skipMedia = false,
+  maxRes = null,
+  suffix = "",
 }) {
-  const name = section ? `%(title)s ${sectionLabel(section)}.%(ext)s` : "%(title)s.%(ext)s";
-  const outputTemplate = path.join(outputDir, name);
+  // A limited download gets its own name, or a later full one would be skipped as already there.
+  const limit = maxRes ? ` (max ${maxRes}p)` : "";
+  const name = `%(title)s${suffix}${limit}${section ? ` ${sectionLabel(section)}` : ""}.%(ext)s`;
+  const outputTemplate = path.join(outputDir.replaceAll("%", "%%"), name);
   const ytdlpArgs = video || skipMedia
     ? []
     : ["-x", "--audio-format", "mp3", "--audio-quality", "0"];
 
+  const res = maxRes ? `res:${maxRes}` : "res";
   if (video && mp4 && !skipMedia) {
-    ytdlpArgs.push("-S", "vcodec:h264,res,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4");
+    // Above 1080 sites rarely have H.264, and converting 4K here would take far longer than it is worth.
+    const sort = maxRes && maxRes < 1080 ? `${res},vcodec:h264` : `vcodec:h264,${res}`;
+    ytdlpArgs.push("-S", `${sort},acodec:aac`, "--merge-output-format", "mp4", "--remux-video", "mp4");
+  } else if (video && maxRes && !skipMedia) {
+    ytdlpArgs.push("-S", res);
   }
   ytdlpArgs.push("-o", outputTemplate, "--replace-in-metadata", "title", GLOB_CHARACTERS, "_");
   if (noPlaylist) {
@@ -348,6 +379,7 @@ function describeFile(file, extra) {
     title: extra.title ?? null,
     duration: exists ? measureDuration(file) : null,
     ...(exists ? dimensions(file) : null),
+    codecs: exists ? codecs(file) : [],
     source_duration: extra.source_duration ?? null,
     ...(extra.section ? { section: clampSection(extra.section, extra.source_duration) } : {}),
     bytes: exists ? fs.statSync(file).size : null,
@@ -408,9 +440,9 @@ function runYtDlp(args, { quiet }) {
 }
 
 function readMetadata(download) {
-  const args = ["-J", "--no-playlist", ...(download.cookiesFromBrowser ? ["--cookies-from-browser", download.cookiesFromBrowser] : []), download.url];
+  const args = ["-J", "--no-playlist", ...(download.cookiesFromBrowser ? ["--cookies-from-browser", download.cookiesFromBrowser] : []), ...download.passthrough, download.url];
   const res = runYtDlp(args, { quiet: true });
-  return JSON.parse(res.stdout);
+  return JSON.parse(res.stdout.split("\n").findLast((line) => line.startsWith("{")));
 }
 
 function missingCaptions(available, lang) {
@@ -435,6 +467,7 @@ function downloadCaptions(download, outputDir, work, choice) {
       noPlaylist: true,
       cookiesFromBrowser: download.cookiesFromBrowser,
       quiet: true,
+      passthrough: download.passthrough,
       captions: { ...choice, dir: work },
       skipMedia: true,
     }),
@@ -459,12 +492,14 @@ function offerSiteCaptions(problem, available, message = problem.message) {
   return new GrabitError(message, `Pass --lang with one of: ${available.join(", ")} to use the site's captions. Or, for whisper: ${problem.hint}`);
 }
 
-// Hears only the start of what was asked for, into the work folder that is deleted on exit.
-function hearLanguage(download, work) {
+// Hears 30s from the middle of what was asked for, where intros and jingles are less likely.
+function hearLanguage(download, work, duration) {
   const sample = fs.mkdtempSync(path.join(work, "sample-"));
   const resultsFile = path.join(sample, "results.jsonl");
-  const start = download.section?.start ?? 0;
-  const end = Math.min(download.section?.end ?? Infinity, start + 30);
+  const from = download.section?.start ?? 0;
+  const to = Math.min(download.section?.end ?? Infinity, duration ?? Infinity);
+  const start = Number.isFinite(to) ? from + Math.max(0, Math.floor((to - from - 30) / 2)) : from;
+  const end = Math.min(to, start + 30);
   try {
     findWhisperModel();
     runYtDlp(
@@ -474,6 +509,7 @@ function hearLanguage(download, work) {
         noPlaylist: true,
         cookiesFromBrowser: download.cookiesFromBrowser,
         quiet: true,
+        passthrough: download.passthrough,
         section: { start, end },
         resultsFile,
       }),
@@ -507,6 +543,15 @@ function describeMedia(download, local, source) {
     url: info.webpage_url ?? download.url,
     site: info.extractor ?? null,
   };
+}
+
+function languageDoubt({ heard, noSpeech, whispered }) {
+  if (noSpeech) {
+    return `no clear speech found, maybe only music or other sounds, so ${whispered ? "the transcript" : "the language"} may be wrong.${heard ? " Pass --lang if you know the language." : ""}`;
+  }
+  return heard && heard.confidence < DOUBTFUL_LANGUAGE
+    ? `whisper wasn't sure the speech is in "${heard.language}" (confidence ${heard.confidence.toFixed(2)}); if that's wrong, pass --lang.`
+    : null;
 }
 
 function printInfo({ title, duration, width, height, language, captions }) {
@@ -554,15 +599,53 @@ function unreadableMedia(source) {
     : new GrabitError("ffprobe not found on PATH", "Install ffmpeg (brew install ffmpeg).");
 }
 
+// The id alone isn't enough: for direct links it is just the file name.
+function sourceOf({ site, id, url }) {
+  return url ?? `${site}:${id}`;
+}
+
+// The same media asked for in another format is another file.
+function versionOf(download, entry) {
+  return [sourceOf(entry), ...(download.mp4 ? ["mp4"] : []), ...download.passthrough].join(" ");
+}
+
+// yt-dlp keeps any file that already has the name, even one from another link, so those get the id in theirs.
+function fetchOwnFiles(download, outputDir, fetchFiles) {
+  const taken = new Set();
+  const fetchFresh = (options) => {
+    const before = untouchedSources(outputDir);
+    const isForeign = (entry) => taken.has(entry.file) || (before.has(entry.file) && before.get(entry.file) !== versionOf(download, entry));
+    return fetchFiles(options).map((entry) => {
+      const foreign = isForeign(entry);
+      taken.add(entry.file);
+      return { entry, foreign };
+    });
+  };
+
+  return fetchFresh().map(({ entry: first, foreign }) => {
+    for (let attempt = 1; foreign && attempt <= 20; attempt += 1) {
+      const [again] = fetchFresh({ url: first.url ?? download.url, noPlaylist: true, suffix: attempt > 1 ? ` (%(id)s ${attempt})` : " (%(id)s)" });
+      if (again && !again.foreign) {
+        return again.entry;
+      }
+    }
+    if (foreign) {
+      throw new GrabitError(`another file is already named ${path.basename(first.file)}`, "Pass a different folder with -o.");
+    }
+    return first;
+  });
+}
+
 function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   const wantsCaptions = download.transcript || download.captionsOnly;
   const info = wantsCaptions ? readMetadata(download) : null;
   const available = info ? captionLanguages(info) : [];
   let choice = info ? pickCaptions(info, download.lang) : null;
+  let heard = null;
   if (download.captionsOnly && !choice) {
     const unstated = !download.lang && !info.language && available.length > 0;
-    const spoken = unstated ? hearLanguage(download, work) : null;
-    choice = spoken ? pickCaptions(info, spoken) : null;
+    heard = unstated ? hearLanguage(download, work, info.duration) : null;
+    choice = heard ? pickCaptions(info, heard.language) : null;
     if (!choice) {
       const problem = unstated ? whisperModelProblem() : null;
       if (problem) {
@@ -575,36 +658,60 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   }
 
   const resultsFile = path.join(work, "results.jsonl");
-  downloadSection(download, () =>
-    runYtDlp(
+  const fetchFiles = ({ url = download.url, noPlaylist = download.noPlaylist, suffix = "" } = {}) => {
+    fs.rmSync(resultsFile, { force: true });
+    downloadSection(download, () => runYtDlp(
       buildYtDlpArgs({
-        url: download.url,
+        url,
         outputDir,
-        noPlaylist: download.noPlaylist,
+        noPlaylist,
+        suffix,
         cookiesFromBrowser: download.cookiesFromBrowser,
         video: download.video,
         mp4: download.mp4,
         quiet,
         progress,
         passthrough: download.passthrough,
+        maxRes: download.maxRes ?? lookingRes(download),
         section: download.section,
         resultsFile: download.captionsOnly ? null : resultsFile,
         captions: choice ? { ...choice, dir: work } : null,
         skipMedia: download.captionsOnly,
       }),
       { quiet }
-    )
-  );
-
-  const files = download.captionsOnly ? [] : parseResults(fs.existsSync(resultsFile) ? fs.readFileSync(resultsFile, "utf8") : "", download.section);
+    ));
+    return download.captionsOnly ? [] : parseResults(fs.existsSync(resultsFile) ? fs.readFileSync(resultsFile, "utf8") : "", download.section);
+  };
+  const files = fetchOwnFiles(download, outputDir, fetchFiles);
   assertSectionStarts(download.section, files[0]?.source_duration ?? info?.duration);
+  for (const entry of files) {
+    if (download.section && entry.duration === null && hasFfprobe()) {
+      fs.rmSync(entry.file, { force: true });
+      throw new GrabitError(`nothing to save in --section from ${clockTime(download.section.start)}`, "The media probably ends before that; check its duration with --info.");
+    }
+    if (download.mp4 && hasFfmpeg() && hasVideo(entry.file) && !playsAnywhere(entry.file)) {
+      const target = `${stemOf(entry.file)}.mp4`;
+      cutClip(entry.file, target, null, { video: true });
+      if (target !== entry.file) {
+        fs.rmSync(entry.file);
+      }
+      Object.assign(entry, { file: target, codecs: codecs(target) });
+    }
+    if (download.section) {
+      tagClip(entry.file, download.section.start);
+    }
+    entry.bytes = fs.existsSync(entry.file) ? fs.statSync(entry.file).size : null;
+    if (entry.bytes !== null) {
+      remember(entry.file, versionOf(download, entry));
+    }
+  }
   if (!download.captionsOnly && files.length === 0) {
     throw new GrabitError("yt-dlp finished without reporting a downloaded file", "A passthrough option may have skipped the download (e.g. --simulate).");
   }
 
   if (download.transcript && !choice && !download.lang && !info.language && available.length > 0) {
-    const spoken = detectLanguage(files[0].file);
-    choice = spoken ? pickCaptions(info, spoken) : null;
+    heard = detectLanguage(files[0].file);
+    choice = heard ? pickCaptions(info, heard.language) : null;
     if (choice) {
       choice.detectedBy = "whisper";
       downloadCaptions(download, outputDir, work, choice);
@@ -617,7 +724,26 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   }
   const label = download.section ? ` ${sectionLabel(download.section)}` : "";
   const stem = files[0] ? stemOf(files[0].file) : path.join(outputDir, `${safeName(info.title || info.id || "captions")}${label}`);
-  return { files, stem, available, captions: captionsFile ? { ...choice, file: path.join(work, captionsFile) } : null };
+  const origin = files[0] ? sourceOf(files[0]) : info.webpage_url ?? download.url;
+  return { files, stem, origin, available, heard, captions: captionsFile ? { ...choice, file: path.join(work, captionsFile) } : null };
+}
+
+function onlyLooks({ sheet, frames, keepVideo }) {
+  return Boolean((sheet || frames) && !keepVideo);
+}
+
+// On a file that is already here, looking and listening leave no clip behind.
+function onlyStudies(download) {
+  return onlyLooks(download) || Boolean(download.transcript && !download.keepVideo);
+}
+
+// A video fetched only to be looked at doesn't need 4K, and a sheet on its own shrinks every still.
+function lookingRes(download) {
+  const { frames, crop, zoom } = download;
+  if (!onlyLooks(download)) {
+    return null;
+  }
+  return frames || crop || zoom ? STILLS_RES : OVERVIEW_RES;
 }
 
 // With --frames or --sheet the crop belongs to the stills, so the video is left as it is.
@@ -625,9 +751,11 @@ function cropsClip(download) {
   return Boolean((download.crop || download.zoom) && !download.frames && !download.sheet);
 }
 
-function cropClip(source, stem, window, download) {
-  const target = `${stem} crop.mp4`;
+function cropClip(source, stem, window, download, origin) {
+  const version = `${origin} ${JSON.stringify([download.crop, download.zoom])}`;
+  const target = freeName(`${stem} crop`, ".mp4", version);
   cutClip(source, target, window, { video: true, filters: pictureFilters(source, download) });
+  remember(target, version);
   return target;
 }
 
@@ -642,23 +770,32 @@ function useLocalFile(download, outputDir, source) {
   const stem = path.join(outputDir, download.section ? `${safeName(title)} ${sectionLabel(download.section)}` : safeName(title));
   let media = source;
   if (cropsClip(download)) {
-    media = cropClip(source, stem, download.section, download);
-  } else if (download.section) {
+    media = cropClip(source, stem, download.section, download, source);
+  } else if (download.section && !onlyStudies(download)) {
     const video = download.video && hasVideo(source);
-    media = `${stem}.${video ? "mp4" : "mp3"}`;
+    media = freeName(stem, video ? ".mp4" : ".mp3", source);
     cutClip(source, media, download.section, { video });
+    remember(media, source);
+  } else if (download.mp4 && hasVideo(source) && !playsAnywhere(source)) {
+    media = freeName(stem, ".mp4", source);
+    cutClip(source, media, null, { video: true });
+    remember(media, source);
   }
   const files = [describeFile(media, { title, source_duration: sourceDuration, section: download.section, site: "local" })];
-  return { files, stem, captions: null };
+  return { files, stem, origin: source, window: media === source ? download.section : null, captions: null };
 }
 
 function writeTranscript(download, fetched) {
   const offset = download.section?.start ?? 0;
-  const target = `${fetched.stem}.srt`;
+  const target = freeName(fetched.stem, ".srt", fetched.origin);
+  const save = (cues) => {
+    fs.writeFileSync(target, formatSrt(cues));
+    remember(target, fetched.origin);
+  };
 
   if (fetched.captions) {
     const cues = cuesInWindow(collapseRepeats(parseSrt(fs.readFileSync(fetched.captions.file, "utf8"))), download.section);
-    fs.writeFileSync(target, formatSrt(cues));
+    save(cues);
     const detected = fetched.captions.detectedBy ? { language_detected_by: fetched.captions.detectedBy } : {};
     return { file: target, source: fetched.captions.source, language: fetched.captions.lang, ...detected, cues: cues.length };
   }
@@ -667,9 +804,13 @@ function writeTranscript(download, fetched) {
   if (problem) {
     throw offerSiteCaptions(problem, fetched.available ?? []);
   }
-  const cues = transcribeWithWhisper(fetched.files[0].file, { lang: download.lang, offset });
-  fs.writeFileSync(target, formatSrt(cues));
-  return { file: target, source: "whisper", language: download.lang || "auto", cues: cues.length };
+  const media = fetched.files[0].file;
+  const { cues, language, heard = null, noSpeech, model } = transcribeWithWhisper(media, { lang: download.lang ?? fetched.heard?.language, offset, window: fetched.window });
+  save(cues);
+  fetched.heard ??= heard;
+  Object.assign(fetched, { noSpeech, whispered: true });
+  const detected = fetched.heard ? { language_detected_by: "whisper" } : {};
+  return { file: target, source: "whisper", model, language, ...detected, cues: cues.length };
 }
 
 function formatClock(seconds) {
@@ -685,7 +826,7 @@ function printReport(result) {
   }
   if (result.frames) {
     const { dir, count, fps, first, last } = result.frames;
-    lines.push(`frames: ${dir} (${count} at ${fps} fps, ${formatClock(first ?? 0)}-${formatClock(last ?? 0)})`);
+    lines.push(`frames: ${dir} (${count} ${fps === "changes" ? "where the picture changes most" : `at ${fps} fps`}, ${formatClock(first ?? 0)}-${formatClock(last ?? 0)})`);
   }
   for (const { file, columns, rows } of result.sheets ?? []) {
     lines.push(`sheet: ${file} (${columns}x${rows})`);
@@ -734,21 +875,27 @@ function printHelp() {
       "  --video                 Download video instead of extracting MP3\n" +
       "  --mp4                   Video as H.264/AAC MP4 that plays anywhere (implies --video)\n" +
       "  --section START-END     Only that part, cut precisely: 1:30-2:05, 90-125, 1:30- (to end)\n" +
+      "  --max-res N             Prefer video no larger than N, like 720 (links). Default for\n" +
+      "                          --sheet alone: 720; for --frames: 1080; with --video: no limit\n" +
       "  -o, --output DIR        Output directory (default: ~/Downloads)\n" +
       "\n" +
       "Looking at it:\n" +
       "  --info                  Title, duration, size and caption languages; saves nothing\n" +
       "  --transcript            SRT next to the media: the site's captions, else local whisper\n" +
-      "  --captions-only         Just the site's captions, no media (links only)\n" +
+      "  --captions-only         Just the site's captions, no media (links only; --section works too)\n" +
       "  --lang CODE             Caption/speech language, like en or pt (default: the video's own)\n" +
       "  --frames FPS            JPG stills, FPS per second of video: 15 on a 4s section = 60\n" +
+      "  --frames changes        Only the first still and the up to 12 biggest changes; add --crop to watch one spot\n" +
       "                          Saved in \"<name> frames/\", named by time in the original: t000090.750.jpg\n" +
       "  --sheet                 Contact sheet with each time: alone, one overview; with --frames, all of them\n" +
-      "  --crop X,Y,W,H          Only that area, in pixels: of frames and sheets, else of a --video copy\n" +
+      "  --crop X,Y,W,H          Only that area, pixels or %: 0,75%,100%,25% is the bottom quarter\n" +
+      "                          Applies to frames and sheets, else to a --video copy\n" +
       "  --zoom FACTOR           Enlarge the picture, like 2 (same targets as --crop)\n" +
       "\n" +
       "  Times in transcripts and frame names are always the original media's, even with --section.\n" +
-      "  A local FILE is never re-downloaded: grabit cuts, transcribes or extracts frames from it.\n" +
+      "  A local FILE is used as it is; with --frames, --sheet or --transcript a --section saves no clip,\n" +
+      "  unless you add --video.\n" +
+      "  Files grabit didn't make are never overwritten: a taken name gets the link's id or a number.\n" +
       "  A saved clip starts again at 0, so pass --section and --sheet together on the original.\n" +
       "\n" +
       "Output and access:\n" +
@@ -761,6 +908,7 @@ function printHelp() {
       "  -h, --help              Show help\n" +
       "  -v, --version           Show the installed version\n" +
       "  -- ...                  Pass everything after -- to yt-dlp; it wins over grabit's defaults\n" +
+      "  Filters or analyses grabit lacks: run ffmpeg on the saved file.\n" +
       "\n" +
       "Outside a terminal grabit never prompts, opens no folder and shows no progress bar.\n" +
       "Whisper model: GRABIT_WHISPER_MODEL, else the largest ggml-*.bin in ~/.local/share/whisper/models.\n" +
@@ -920,6 +1068,8 @@ async function promptForDownload(args) {
       crop: args.crop,
       zoom: args.zoom,
       sheet: args.sheet,
+      maxRes: args.maxRes,
+      keepVideo: args.keepVideo,
     };
   } finally {
     rl.close();
@@ -927,7 +1077,7 @@ async function promptForDownload(args) {
 }
 
 function reportInfo(download) {
-  const extras = [download.video, download.section, download.transcript, download.captionsOnly, download.frames, download.sheet, download.crop, download.zoom];
+  const extras = [download.video, download.section, download.transcript, download.captionsOnly, download.frames, download.sheet, download.crop, download.zoom, download.maxRes];
   if (extras.some(Boolean)) {
     die("--info only looks the media up, so it can't be combined with options that save or change it");
   }
@@ -1081,8 +1231,8 @@ async function main(argv = process.argv) {
   }
 
   const outputDir = path.resolve(download.output);
-  if (!fs.existsSync(outputDir) || !fs.statSync(outputDir).isDirectory()) {
-    die(`output directory does not exist: ${outputDir}`);
+  if (fs.existsSync(outputDir) && !fs.statSync(outputDir).isDirectory()) {
+    die(`--output is a file, not a directory: ${outputDir}`);
   }
 
   const interactiveTerminal = Boolean(process.stdout.isTTY);
@@ -1100,10 +1250,18 @@ async function main(argv = process.argv) {
   if ((download.crop || download.zoom) && (!download.video || download.captionsOnly)) {
     die("--crop and --zoom change the picture, so add --frames FPS, --sheet or --video");
   }
+  if (download.maxRes && (local || !download.video || download.captionsOnly)) {
+    die("--max-res limits a video download, so use it with a link and --video, --frames or --sheet");
+  }
   if (!local && !hasYtDlp()) {
     die("yt-dlp not found on PATH", 1, "Install it with brew install yt-dlp.");
   }
 
+  try {
+    fs.mkdirSync(outputDir, { recursive: true });
+  } catch (error) {
+    die(`couldn't create the output directory ${outputDir} (${error.code})`);
+  }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "grabit-"));
   // die() exits the process, which skips finally blocks.
   process.once("exit", () => fs.rmSync(work, { recursive: true, force: true }));
@@ -1114,8 +1272,8 @@ async function main(argv = process.argv) {
 
     if (!local && cropsClip(download)) {
       fetched.files = fetched.files.map((entry) => {
-        const file = cropClip(entry.file, stemOf(entry.file), null, download);
-        return { ...entry, file, duration: measureDuration(file), ...dimensions(file), bytes: fs.statSync(file).size };
+        const file = cropClip(entry.file, stemOf(entry.file), null, download, sourceOf(entry));
+        return { ...entry, file, duration: measureDuration(file), ...dimensions(file), codecs: codecs(file), bytes: fs.statSync(file).size };
       });
     }
 
@@ -1133,28 +1291,44 @@ async function main(argv = process.argv) {
     }
     if (download.frames || download.sheet) {
       const media = fetched.files[0].file;
-      const duration = download.frames ? null : measureDuration(media);
+      const whole = download.frames ? null : measureDuration(media);
+      const duration = whole && fetched.window ? Math.min(fetched.window.end ?? whole, whole) - fetched.window.start : whole;
+      const dir = freeName(fetched.stem, " frames", fetched.origin);
       if (!download.frames && !duration) {
         throw new GrabitError("couldn't tell how long this media is", "Pass --frames FPS along with --sheet.");
       }
-      result.frames = extractFrames(media, `${fetched.stem} frames`, {
+      result.frames = extractFrames(media, dir, {
+        window: fetched.window,
         fps: download.frames ?? overviewFps(duration),
         offset: download.section?.start ?? 0,
         crop: download.crop,
         zoom: download.zoom,
       });
+      remember(dir, fetched.origin);
     }
     if (download.sheet) {
-      result.sheets = makeSheets(result.frames.dir, fetched.stem);
+      result.sheets = makeSheets(result.frames.dir, result.frames.dir.slice(0, -" frames".length));
     }
 
     const looksAtPicture = download.frames || download.sheet || download.transcript;
-    if (local && !download.section && looksAtPicture && CLIP_NAME.test(path.basename(source, path.extname(source)))) {
-      result.note = "This file looks like a clip, so times start at 0 here. For the original's times, pass the original link or file with --section.";
+    if (local && looksAtPicture) {
+      const from = clipStart(source);
+      const origin = from === 0 ? null : from !== null
+        ? `grabit cut this clip starting at ${clockTime(from)} of the original, but times here count from the clip's own start.`
+        : CLIP_NAME.test(path.basename(source, path.extname(source))) && "This file looks like a clip, so times here count from its own start.";
+      if (origin) {
+        result.note = `${origin} For the original's times, pass the original link or file with --section.`;
+      }
     }
 
-    if (!local && download.video && !download.captionsOnly && !hasFfmpeg()) {
-      result.warning = "ffmpeg not found, so yt-dlp couldn't merge the best video with its audio and the duration and size are unknown. Install it (brew install ffmpeg) and download again.";
+    const warnings = [
+      !local && download.video && !download.captionsOnly && !hasFfmpeg()
+        && "ffmpeg not found, so yt-dlp couldn't merge the best video with its audio and the duration and size are unknown. Install it (brew install ffmpeg) and download again.",
+      result.transcript?.cues === 0 && "the transcript is empty: nothing is said in this part.",
+      languageDoubt({ ...fetched, noSpeech: fetched.noSpeech ?? fetched.heard?.noSpeech }),
+    ].filter(Boolean);
+    if (warnings.length) {
+      result.warning = warnings.join(" ");
     }
 
     if (download.json) {
