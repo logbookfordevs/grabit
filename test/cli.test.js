@@ -625,8 +625,57 @@ test("without a whisper model, the error offers the site's languages before a do
     for (const mode of ["--captions-only", "--transcript"]) {
       const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, mode, "--json").stdout);
       assert.match(result.error, /GRABIT_WHISPER_MODEL points to a missing file/);
-      assert.match(result.hint, /^Pass --lang with one of: en, de .*Or, for whisper: Put a whisper\.cpp model/);
+      assert.match(result.hint, /^Pass --lang with one of: en, de .*Or, for whisper: Run `grabit models install/);
     }
+  });
+});
+
+// Stands in for curl against Hugging Face: a header lookup, then a download that can stop halfway.
+const FAKE_CURL = `#!/usr/bin/env node
+const fs = require("fs");
+const crypto = require("crypto");
+const argv = process.argv.slice(2);
+const body = "pretend-model-weights";
+if (argv.includes("-sSI")) {
+  if (argv.at(-1).includes("nope")) { process.stdout.write("HTTP/2 404\\r\\n"); process.exit(0); }
+  const sha = crypto.createHash("sha256").update(process.env.FAKE_CURL === "corrupt" ? "other" : body).digest("hex");
+  process.stdout.write('HTTP/2 302\\r\\nx-linked-size: ' + body.length + '\\r\\nx-linked-etag: "' + sha + '"\\r\\n');
+  process.exit(0);
+}
+const out = argv[argv.indexOf("-o") + 1];
+const have = fs.existsSync(out) ? fs.statSync(out).size : 0;
+const stops = process.env.FAKE_CURL === "stops";
+fs.appendFileSync(out, body.slice(have, stops ? have + 5 : undefined));
+process.exit(stops ? 18 : 0);
+`;
+
+test("models install resumes, verifies and lists what grabit will use", () => {
+  withSandbox({}, ({ dir }) => {
+    fs.writeFileSync(path.join(dir, "bin", "curl"), FAKE_CURL, { mode: 0o755 });
+    const run = (mode, ...argv) =>
+      JSON.parse(
+        spawnSync(process.execPath, [CLI, "models", ...argv, "--json"], {
+          encoding: "utf8",
+          env: { ...process.env, HOME: dir, PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, FAKE_CURL: mode, GRABIT_WHISPER_MODEL: "" },
+        }).stdout
+      );
+    const file = path.join(dir, ".local", "share", "whisper", "models", "ggml-base.bin");
+
+    assert.match(run("stops", "install", "base").hint, /resume/);
+    assert.ok(!fs.existsSync(file));
+
+    const done = run("ok", "install", "base").model;
+    assert.deepEqual(done, { name: "base", file, bytes: 21, used: true, downloaded: true });
+    assert.equal(fs.readFileSync(file, "utf8"), "pretend-model-weights");
+    assert.equal(run("ok", "install", "base").model.downloaded, false);
+    const listed = run("ok", "list");
+    assert.deepEqual(listed.models.map((model) => [model.name, model.used]), [["base", true]]);
+    assert.deepEqual(listed.available.map((model) => model.name), ["large-v3-turbo", "small"]);
+
+    assert.match(run("corrupt", "install", "small").error, /checksum/);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ["ggml-base.bin"]);
+    assert.match(run("ok", "install", "nope").error, /no whisper.cpp model called nope/);
+    assert.match(run("ok", "install").error, /name the model/);
   });
 });
 

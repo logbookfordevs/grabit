@@ -12,7 +12,7 @@ arguments for a guided flow.
 - Node 18+
 - `yt-dlp` on PATH
 - `ffmpeg` on PATH (required for audio extraction, merging video and audio, sections and frames)
-- For `--transcript` without site captions: `whisper-cli` (`brew install whisper-cpp`) and a whisper.cpp model in `~/.local/share/whisper/models` (or `GRABIT_WHISPER_MODEL=/path/to/ggml-*.bin`). grabit picks the largest one there.
+- For `--transcript` without site captions: `whisper-cli` (`brew install whisper-cpp`) and a model: `grabit models install large-v3-turbo` (about 1.6 GB; `base` is about 150 MB). Models go in `~/.local/share/whisper/models`, shared with other whisper.cpp tools; grabit uses the largest one there, or the one in `GRABIT_WHISPER_MODEL`. `grabit models list` shows them, plus the recommended ones you could install. Any other model in the whisper.cpp repository works by name.
 
 ## Install
 

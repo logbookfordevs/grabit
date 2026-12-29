@@ -7,6 +7,7 @@ const readline = require("readline/promises");
 const { spawnSync } = require("child_process");
 
 const { GrabitError } = require("./lib/errors");
+const { formatSize, installModel, listModels } = require("./lib/models");
 const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters } = require("./lib/media");
 const {
   captionLanguages,
@@ -680,6 +681,7 @@ function printHelp() {
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
       "Usage: grabit <URL or FILE> [options] [-- YT_DLP_OPTIONS...]\n" +
       "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
+      "       grabit models list | install <name>   Whisper models, like large-v3-turbo or base\n" +
       "\n" +
       "Media:\n" +
       "  --video                 Download video instead of extracting MP3\n" +
@@ -904,10 +906,52 @@ function reportInfo(download) {
   }
 }
 
+function runModels(argv) {
+  const [action, ...rest] = argv.filter((arg) => arg !== "--json");
+  const usage = "Use `grabit models list` or `grabit models install <name>`.";
+  try {
+    if (action === "list" && rest.length === 0) {
+      const { dir, models, available } = listModels();
+      if (jsonMode) {
+        process.stdout.write(`${JSON.stringify({ ok: true, kind: "models", dir, models, available })}\n`);
+        return;
+      }
+      const lines = models.map((model) => `${model.used ? "*" : " "} ${model.name}  ${formatSize(model.bytes)}  ${model.file}`);
+      const installed = lines.length ? `${lines.join("\n")}\n* = the one grabit uses\n` : `No models in ${dir}.\n`;
+      const offers = available.map(({ name, size, use }) => `  ${name}  ${size}  ${use}`);
+      process.stdout.write(installed + (offers.length ? `\nTo install (grabit models install <name>):\n${offers.join("\n")}\n` : ""));
+      return;
+    }
+    if (action === "install" && rest.length <= 1) {
+      const announce = jsonMode ? undefined : (message) => process.stderr.write(`${message}\n`);
+      const model = installModel(rest[0], { showProgress: !jsonMode && Boolean(process.stderr.isTTY), announce });
+      if (jsonMode) {
+        process.stdout.write(`${JSON.stringify({ ok: true, kind: "models", model })}\n`);
+        return;
+      }
+      process.stdout.write(
+        `${model.downloaded ? "installed" : "already installed"}: ${model.file}\n` +
+          (model.used ? "grabit will use this model.\n" : "grabit will keep using a larger or explicitly chosen model (see grabit models list).\n")
+      );
+      return;
+    }
+    die(usage);
+  } catch (error) {
+    if (error instanceof GrabitError) {
+      die(error.message, 1, error.hint);
+    }
+    throw error;
+  }
+}
+
 async function main(argv = process.argv) {
   const ownArgs = argv.slice(2);
   const passthroughStart = ownArgs.indexOf("--");
   jsonMode = (passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart)).includes("--json");
+  if (ownArgs[0] === "models") {
+    runModels(ownArgs.slice(1));
+    return;
+  }
   const args = parseArgs(argv);
 
   if (args.json && (args.interactive || !args.url)) {
