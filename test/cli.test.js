@@ -133,6 +133,9 @@ test("parseArgs keeps the existing direct URL flow", () => {
     captionsOnly: false,
     frames: null,
     lang: null,
+    crop: null,
+    zoom: null,
+    sheet: false,
   });
 });
 
@@ -449,6 +452,81 @@ test("a local WebM with no duration in its header is measured and cut", { skip: 
     const cut = JSON.parse(grabit(source, "-o", out, "--section", "1-3", "--json").stdout);
     assert.ok(Math.abs(cut.files[0].duration - 2) < 0.1, `clip duration was ${cut.files[0].duration}`);
     assert.ok(Math.abs(cut.files[0].source_duration - 4) < 0.1);
+  });
+});
+
+function size(file) {
+  const res = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file], { encoding: "utf8" });
+  return res.stdout.trim();
+}
+
+test("--crop and --zoom shape the stills and --sheet lays them out, leaving the source alone", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--frames", "2", "--crop", "0,8,64,16", "--zoom", "2", "--sheet", "--json").stdout);
+
+    assert.equal(result.files[0].file, source);
+    assert.equal(size(path.join(result.frames.dir, "t000000.000.jpg")), "128,32");
+    assert.deepEqual(result.sheets, [{ file: path.join(out, "ramp sheet.jpg"), columns: 1, rows: 8, times: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] }]);
+    assert.equal(size(result.sheets[0].file), "128,340");
+  });
+});
+
+test("--sheet alone spreads one sheet of stills over the section, on the original clock", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const { sheets } = JSON.parse(grabit(source, "-o", out, "--sheet", "--json").stdout);
+    assert.equal(sheets.length, 1);
+    assert.equal(sheets[0].times.length, 36);
+    assert.deepEqual([sheets[0].times[0], sheets[0].times.at(-1)], [0, 3.9]);
+
+    const section = JSON.parse(grabit(source, "-o", out, "--section", "2-3", "--sheet", "--json").stdout);
+    assert.equal(section.sheets[0].times.length, 10);
+    assert.equal(section.sheets[0].times[0], 2);
+  });
+});
+
+test("long frame runs continue on a second sheet", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--frames", "10", "--sheet", "--json").stdout);
+
+    assert.deepEqual(result.sheets.map((sheet) => sheet.times.length), [36, 4]);
+    assert.ok(result.sheets.every((sheet) => fs.existsSync(sheet.file)));
+  });
+});
+
+test("--video --crop saves a cropped copy of the section", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--video", "--section", "1-3", "--crop", "0,0,32,24", "--json").stdout);
+
+    assert.equal(result.files[0].file, path.join(out, "ramp (0m01s-0m03s) crop.mp4"));
+    assert.equal(size(result.files[0].file), "32,24");
+    assert.ok(Math.abs(result.files[0].duration - 2) < 0.1);
+  });
+});
+
+test("--video --crop on a link keeps the download and adds the cropped copy", { skip: !hasFfmpeg() }, () => {
+  const fake = { media: { from: "$DIR/ramp.mp4", to: "$OUT/Ramp.mp4" }, info: { title: "Ramp", duration: 4 } };
+  withSandbox(fake, ({ dir, out, grabit }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--video", "--crop", "0,0,32,24", "--json").stdout);
+
+    assert.equal(result.files[0].file, path.join(out, "Ramp crop.mp4"));
+    assert.equal(size(result.files[0].file), "32,24");
+    assert.ok(fs.existsSync(path.join(out, "Ramp.mp4")));
+  });
+});
+
+test("picture options explain what they are missing", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const error = (...argv) => JSON.parse(grabit(source, "-o", out, "--json", ...argv).stdout).error;
+
+    assert.match(error("--crop", "0,0,32,24"), /add --frames FPS, --sheet or --video/);
+    assert.match(error("--frames", "1", "--crop", "40,0,32,24"), /falls outside the 64x48 picture/);
+    assert.match(error("--frames", "1", "--crop", "1,2,3"), /X,Y,WIDTH,HEIGHT/);
   });
 });
 

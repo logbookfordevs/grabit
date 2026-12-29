@@ -52,12 +52,14 @@ Options:
 
 - `--video` Download video with yt-dlp's best-available selection instead of extracting MP3
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
+- `--sheet` A contact sheet with the time under each still, left to right, top to bottom. Alone, it spreads up to 36 stills over the whole video or `--section`; with `--frames`, it lays all of those out, 36 per sheet
+- `--crop X,Y,W,H` and `--zoom FACTOR` Keep only that area, or enlarge it. With `--frames` or `--sheet` they apply to the stills; without it, `--video` saves a `<name> crop.mp4` copy
 - `-o, --output` Output directory (default: `~/Downloads`)
 - `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name as `(1m30s-2m05s)`, so clips never collide with the full download
 - `--transcript` Save an SRT next to the media: the site's captions in the video's language, else local whisper. When the site doesn't say the language, grabit hears it from the audio first
 - `--captions-only` Just the site's captions, no media (links only). If the video doesn't say its language, the error lists the ones it found for `--lang`
 - `--lang CODE` Language for captions and whisper, like `en` or `pt` (default: the video's own)
-- `--frames FPS` Save JPG stills in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
+- `--frames FPS` Save JPG stills, FPS per second of video (15 on a 4s section = 60), in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
 - `--json` Print one JSON result and nothing else on stdout (see below)
 - `--cookies-from-browser` Use browser cookies to fix 403s or sign-in walls (e.g., `chrome`)
 - `--playlist` Allow playlist download (default: single item)
@@ -99,6 +101,13 @@ grabit "URL" --json
 # {"ok":false,"error":"[youtube] abc: HTTP Error 403: Forbidden","hint":"Retry with --cookies-from-browser chrome; ..."}
 ```
 
+```bash
+grabit clip.mp4 --sheet                  # overview: one sheet of the whole video
+grabit clip.mp4 --section 3-4 --frames 15 --crop 0,400,1280,200 --sheet --json
+# adds "sheets":[{"file":".../clip (0m03s-0m04s) sheet.jpg","columns":2,"rows":8,"times":[3,3.067,...]}]
+```
+
+- `sheets[].times` lists each cell's time, row by row.
 - `duration` is the downloaded file's length; `source_duration` is the original media's.
 - `transcript.source` is `captions`, `auto-captions` or `whisper`, plus
   `language_detected_by: "whisper"` when grabit had to hear the language itself.
