@@ -2,6 +2,10 @@
 
 ## Next Release
 
+### Changed
+
+- `grabit update` says to try again in a few minutes when a version was just released and npm can't deliver it yet.
+
 ## 1.2.0 - 2026-12-29
 
 ### Added

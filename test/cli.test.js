@@ -710,6 +710,7 @@ test("--version reports the package version, unless it belongs to yt-dlp", () =>
 });
 
 const FAKE_NPM = `#!/usr/bin/env node
+if (process.argv[2] === "install" && process.env.FAKE_NPM_ERROR) { process.stderr.write(process.env.FAKE_NPM_ERROR); process.exit(1); }
 const fs = require("fs");
 const [command] = process.argv.slice(2);
 if (command === "view") console.log(process.env.FAKE_LATEST);
@@ -730,11 +731,11 @@ test("update runs npm only for a copy npm installed, and only when there is some
     };
     const [global, elsewhere] = [install("global"), install("elsewhere")];
     const log = path.join(dir, "npm.log");
-    const run = (cli, latest) =>
+    const run = (cli, latest, npmError = "") =>
       JSON.parse(
         spawnSync(process.execPath, [cli, "update", "--json"], {
           encoding: "utf8",
-          env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, FAKE_LATEST: latest, FAKE_ROOT: path.join(dir, "global"), FAKE_LOG: log },
+          env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, FAKE_LATEST: latest, FAKE_NPM_ERROR: npmError, FAKE_ROOT: path.join(dir, "global"), FAKE_LOG: log },
         }).stdout
       );
 
@@ -747,6 +748,11 @@ test("update runs npm only for a copy npm installed, and only when there is some
     assert.equal(done.updated, true);
     assert.match(done.reminder, /brew upgrade yt-dlp/);
     assert.equal(fs.readFileSync(log, "utf8"), "install -g @logbookfordevs/grabit@latest\n");
+
+    const early = run(global, "99.0.0", "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@logbookfordevs/grabit/-/grabit-99.0.0.tgz");
+    assert.match(early.error, /99\.0\.0 was just released/);
+    assert.match(early.hint, /again in a few minutes/);
+    assert.match(run(global, "99.0.0", "npm error code EACCES").error, /wasn't allowed/);
   });
 });
 
