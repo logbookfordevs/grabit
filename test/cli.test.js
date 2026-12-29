@@ -268,7 +268,7 @@ test("--json prints only a JSON result with the downloaded file", () => {
     assert.deepEqual(JSON.parse(res.stdout), {
       ok: true,
       kind: "audio",
-      files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 7, source_duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
+      files: [{ file: path.join(out, "Song.mp3"), title: "Song", duration: 7, codecs: ["7.000000"], source_duration: 19, bytes: 3, id: "abc", url: "https://youtu.be/abc", site: "youtube" }],
     });
   });
 });
@@ -417,7 +417,7 @@ test("--transcript falls back to whisper and shifts its times to the original me
     makeRamp(path.join(dir, "ramp.mp4"));
     const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--video", "--section", "2-4", "--transcript", "--json").stdout);
 
-    assert.deepEqual(result.transcript, { file: path.join(out, "Ramp (0m02s-0m04s).srt"), source: "whisper", language: "en", language_detected_by: "whisper", cues: 1 });
+    assert.deepEqual(result.transcript, { file: path.join(out, "Ramp (0m02s-0m04s).srt"), source: "whisper", model: "test", language: "en", language_detected_by: "whisper", cues: 1 });
     assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:03,000 --> 00:00:04,000\nhello from whisper\n");
     assert.ok(calls().some((call) => call[0] === "whisper-cli"));
   });
@@ -879,6 +879,8 @@ test("a clip grabit cut remembers where it came from after a rename or a second 
     assert.equal(link.bytes, fs.statSync(link.file).size);
     assert.match(noteFor(renamed(link.file)), /starting at 0:02 of the original/);
     assert.equal(noteFor(source), undefined);
+    const opening = JSON.parse(grabit(source, "-o", out, "--video", "--section", "0-2", "--json").stdout).files[0].file;
+    assert.equal(noteFor(opening), undefined);
   });
 });
 
@@ -1037,4 +1039,16 @@ test("options without a usable value say so", () => {
   assert.match(error("-o", "--json"), /^-o needs a value \(got --json\)/);
   assert.match(error("--json", "--lang"), /^--lang needs a value \(got nothing\)/);
   assert.match(error("--json", "--frames", "Infinity"), /--frames expects/);
+});
+
+test("--frames changes finds when a small spot changes", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = path.join(dir, "label.mp4");
+    const label = "drawbox=x=300:y=220:w=12:h=12:c=white:t=fill:enable='gte(t,2.4)'";
+    spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=navy:s=320x240:r=10:d=5,${label}`, "-c:v", "libx264", "-pix_fmt", "yuv420p", source]);
+    const look = (...argv) => JSON.parse(grabit(source, "-o", out, "--frames", "changes", "--sheet", ...argv, "--json").stdout);
+    assert.deepEqual(look("--crop", "80%,80%,20%,20%").frames.times, [0, 2.4]);
+    assert.deepEqual(look("--section", "2-4").sheets[0].times, [2, 2.4]);
+    assert.deepEqual(look("--section", "3-4").frames.times, [3]);
+  });
 });

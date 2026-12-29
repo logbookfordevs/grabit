@@ -5,15 +5,17 @@
 ### Added
 
 - `--max-res 720` limits how large a video is downloaded. The limit goes into the file name, like `(max 720p)`.
+- `--frames changes` saves the first still and the moments where the picture changes most, up to 12. With `--crop` it watches one spot, like a label or a counter.
+- `files[]` lists each file's `codecs`, and whisper transcripts name the `model` that made them.
 - `--crop` takes percentages, like `0,75%,100%,25%` for the bottom quarter.
 - Clips remember where they were cut from, so analyzing one says so even after it is renamed.
-- Whisper transcripts follow the speech: each stretch between pauses is heard at its own time, instead of one cue stretched over the silence. The small voice detector comes with grabit; it needs a whisper-cpp that has `whisper-vad-speech-segments`, which `grabit doctor` checks.
+- Whisper transcripts follow the speech: each stretch between pauses is heard at its own time, instead of one cue stretched over the silence, and cues are short enough to find a phrase by its time. The small voice detector comes with grabit; it needs a whisper-cpp that has `whisper-vad-speech-segments`, which `grabit doctor` checks.
 - A `warning` when whisper isn't sure of the language, when no clear speech was found, and when a transcript comes out empty.
 
 ### Changed
 
 - Downloads made only to look at are no longer 4K: up to 720p for `--sheet` on its own, up to 1080p with `--frames`. Add `--video` for full quality, or set `--max-res`.
-- `--section` with `--frames` or `--sheet` on a local file no longer leaves a cut clip behind. Add `--video` to get one.
+- `--section` with `--frames`, `--sheet` or `--transcript` on a local file no longer leaves a cut clip behind. Add `--video` to get one.
 - `-o` creates the folder when it doesn't exist.
 - `--mp4` converts to H.264/AAC when the site or the local file has something else, instead of returning it as is.
 - When grabit has to hear the language, it listens to the middle of the speech instead of the start, and reports the language it heard instead of `auto`.

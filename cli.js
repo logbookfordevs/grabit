@@ -12,7 +12,7 @@ const { GrabitError } = require("./lib/errors");
 const { freeName, remember, untouchedSources } = require("./lib/ledger");
 const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
-const { clipStart, cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters, playsAnywhere, tagClip } = require("./lib/media");
+const { clipStart, codecs, cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters, playsAnywhere, tagClip } = require("./lib/media");
 const {
   captionLanguages,
   collapseRepeats,
@@ -180,9 +180,9 @@ function parseArgs(argv) {
     }
     if (arg === "--frames") {
       i += 1;
-      const fps = Number(rest[i]);
-      if (!(fps > 0 && Number.isFinite(fps))) {
-        die(`--frames expects frames per second, like 2 or 12 (got ${rest[i] ?? "nothing"})`);
+      const fps = rest[i] === "changes" ? "changes" : Number(rest[i]);
+      if (fps !== "changes" && !(fps > 0 && Number.isFinite(fps))) {
+        die(`--frames expects frames per second, like 2 or 12, or the word changes (got ${rest[i] ?? "nothing"})`);
       }
       args.frames = fps;
       args.video = true;
@@ -379,6 +379,7 @@ function describeFile(file, extra) {
     title: extra.title ?? null,
     duration: exists ? measureDuration(file) : null,
     ...(exists ? dimensions(file) : null),
+    codecs: exists ? codecs(file) : [],
     source_duration: extra.source_duration ?? null,
     ...(extra.section ? { section: clampSection(extra.section, extra.source_duration) } : {}),
     bytes: exists ? fs.statSync(file).size : null,
@@ -694,7 +695,7 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
       if (target !== entry.file) {
         fs.rmSync(entry.file);
       }
-      entry.file = target;
+      Object.assign(entry, { file: target, codecs: codecs(target) });
     }
     if (download.section) {
       tagClip(entry.file, download.section.start);
@@ -731,6 +732,11 @@ function onlyLooks({ sheet, frames, keepVideo }) {
   return Boolean((sheet || frames) && !keepVideo);
 }
 
+// On a file that is already here, looking and listening leave no clip behind.
+function onlyStudies(download) {
+  return onlyLooks(download) || Boolean(download.transcript && !download.keepVideo);
+}
+
 // A video fetched only to be looked at doesn't need 4K, and a sheet on its own shrinks every still.
 function lookingRes(download) {
   const { frames, crop, zoom } = download;
@@ -765,7 +771,7 @@ function useLocalFile(download, outputDir, source) {
   let media = source;
   if (cropsClip(download)) {
     media = cropClip(source, stem, download.section, download, source);
-  } else if (download.section && !onlyLooks(download)) {
+  } else if (download.section && !onlyStudies(download)) {
     const video = download.video && hasVideo(source);
     media = freeName(stem, video ? ".mp4" : ".mp3", source);
     cutClip(source, media, download.section, { video });
@@ -799,12 +805,12 @@ function writeTranscript(download, fetched) {
     throw offerSiteCaptions(problem, fetched.available ?? []);
   }
   const media = fetched.files[0].file;
-  const { cues, language, heard = null, noSpeech } = transcribeWithWhisper(media, { lang: download.lang ?? fetched.heard?.language, offset, window: fetched.window });
+  const { cues, language, heard = null, noSpeech, model } = transcribeWithWhisper(media, { lang: download.lang ?? fetched.heard?.language, offset, window: fetched.window });
   save(cues);
   fetched.heard ??= heard;
   Object.assign(fetched, { noSpeech, whispered: true });
   const detected = fetched.heard ? { language_detected_by: "whisper" } : {};
-  return { file: target, source: "whisper", language, ...detected, cues: cues.length };
+  return { file: target, source: "whisper", model, language, ...detected, cues: cues.length };
 }
 
 function formatClock(seconds) {
@@ -820,7 +826,7 @@ function printReport(result) {
   }
   if (result.frames) {
     const { dir, count, fps, first, last } = result.frames;
-    lines.push(`frames: ${dir} (${count} at ${fps} fps, ${formatClock(first ?? 0)}-${formatClock(last ?? 0)})`);
+    lines.push(`frames: ${dir} (${count} ${fps === "changes" ? "where the picture changes most" : `at ${fps} fps`}, ${formatClock(first ?? 0)}-${formatClock(last ?? 0)})`);
   }
   for (const { file, columns, rows } of result.sheets ?? []) {
     lines.push(`sheet: ${file} (${columns}x${rows})`);
@@ -879,6 +885,7 @@ function printHelp() {
       "  --captions-only         Just the site's captions, no media (links only; --section works too)\n" +
       "  --lang CODE             Caption/speech language, like en or pt (default: the video's own)\n" +
       "  --frames FPS            JPG stills, FPS per second of video: 15 on a 4s section = 60\n" +
+      "  --frames changes        Only the first still and the up to 12 biggest changes; add --crop to watch one spot\n" +
       "                          Saved in \"<name> frames/\", named by time in the original: t000090.750.jpg\n" +
       "  --sheet                 Contact sheet with each time: alone, one overview; with --frames, all of them\n" +
       "  --crop X,Y,W,H          Only that area, pixels or %: 0,75%,100%,25% is the bottom quarter\n" +
@@ -886,7 +893,8 @@ function printHelp() {
       "  --zoom FACTOR           Enlarge the picture, like 2 (same targets as --crop)\n" +
       "\n" +
       "  Times in transcripts and frame names are always the original media's, even with --section.\n" +
-      "  A local FILE is used as it is; --section with --frames or --sheet saves no clip unless you add --video.\n" +
+      "  A local FILE is used as it is; with --frames, --sheet or --transcript a --section saves no clip,\n" +
+      "  unless you add --video.\n" +
       "  Files grabit didn't make are never overwritten: a taken name gets the link's id or a number.\n" +
       "  A saved clip starts again at 0, so pass --section and --sheet together on the original.\n" +
       "\n" +
@@ -1265,7 +1273,7 @@ async function main(argv = process.argv) {
     if (!local && cropsClip(download)) {
       fetched.files = fetched.files.map((entry) => {
         const file = cropClip(entry.file, stemOf(entry.file), null, download, sourceOf(entry));
-        return { ...entry, file, duration: measureDuration(file), ...dimensions(file), bytes: fs.statSync(file).size };
+        return { ...entry, file, duration: measureDuration(file), ...dimensions(file), codecs: codecs(file), bytes: fs.statSync(file).size };
       });
     }
 
@@ -1305,7 +1313,7 @@ async function main(argv = process.argv) {
     const looksAtPicture = download.frames || download.sheet || download.transcript;
     if (local && looksAtPicture) {
       const from = clipStart(source);
-      const origin = from !== null
+      const origin = from === 0 ? null : from !== null
         ? `grabit cut this clip starting at ${clockTime(from)} of the original, but times here count from the clip's own start.`
         : CLIP_NAME.test(path.basename(source, path.extname(source))) && "This file looks like a clip, so times here count from its own start.";
       if (origin) {

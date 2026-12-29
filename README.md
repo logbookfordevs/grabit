@@ -65,6 +65,7 @@ Options:
 - `--info` Title, duration, size and caption languages of a link or file, saving nothing
 - `--lang CODE` Language for captions and whisper, like `en` or `pt` (default: the video's own)
 - `--frames FPS` Save JPG stills, FPS per second of video (15 on a 4s section = 60), in `<name> frames/`, each named by its real time in the original (`t000090.533.jpg`)
+- `--frames changes` Only the first still and the moments where the picture changes most, up to 12. Best on a short `--section` or with `--crop` on the spot to watch; slow, continuous movement has no single moment to find
 - `--json` Print one JSON result and nothing else on stdout (see below)
 - `--cookies-from-browser` Use browser cookies to fix 403s or sign-in walls (e.g., `chrome`)
 - `--playlist` Allow playlist download (default: single item)
@@ -81,7 +82,7 @@ folder and hides the progress bar.
 Pass a file path instead of a link and grabit works on that file without
 downloading anything. With `--section` it writes the cut clip to the output
 folder (`--video` keeps the picture); without it, the source file is used as is.
-With `--frames` or `--sheet`, no clip is saved unless you add `--video`.
+With `--frames`, `--sheet` or `--transcript`, no clip is saved unless you add `--video`.
 
 A name that is already taken by something else is left alone: a link's file gets
 its id, like `Title (abc123).mp4`, and local results get a number, like
@@ -102,7 +103,7 @@ it in a browser).
 
 ```bash
 grabit "URL" --json
-# {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212.04,"source_duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
+# {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212.04,"source_duration":212,"codecs":["mp3"],"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
 
 grabit "URL" --json --section 1:00-1:30
 # files[0]: {"file":".../Song (1m00s-1m30s).mp3","duration":30,"source_duration":212,"section":{"start":60,"end":90},...}
