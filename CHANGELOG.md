@@ -2,6 +2,8 @@
 
 ## Next Release
 
+## 1.1.0 - 2026-12-29
+
 ### Added
 
 - `grabit models install <name>` downloads a whisper.cpp model into the shared folder, resuming interrupted downloads and checking the published checksum. `grabit models list` shows what's installed, which one is used and which recommended models you could add. Errors about a missing model now point here.
