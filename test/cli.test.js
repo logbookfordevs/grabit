@@ -25,7 +25,12 @@ if (subtitle && cfg.captions) {
   fs.writeFileSync(subtitle.slice("subtitle:".length).replace("%(ext)s", lang + ".srt"), cfg.captions);
 }
 if (!argv.includes("--skip-download") && cfg.media) {
-  if (cfg.media.from) fs.copyFileSync(cfg.media.from, cfg.media.to); else fs.writeFileSync(cfg.media.to, "mp3");
+  // Like yt-dlp: the template's extra parts reach the name, and an existing file is left alone.
+  const extra = (/%\\(title\\)s( \\(%\\(id\\)s.*?\\))/.exec(argv[argv.indexOf("-o") + 1]) || ["", ""])[1].replace("%(id)s", (cfg.info || {}).id);
+  cfg.media.to = cfg.media.to.replace(/(\\.\\w+)$/, extra + "$1");
+  const skip = cfg.keepsExisting && fs.existsSync(cfg.media.to);
+  if (!skip && cfg.media.from) fs.copyFileSync(cfg.media.from, cfg.media.to);
+  if (!skip && !cfg.media.from) fs.writeFileSync(cfg.media.to, "mp3");
   const i = argv.indexOf("--print-to-file");
   if (i !== -1) fs.appendFileSync(argv[i + 2], JSON.stringify({ ...cfg.info, filepath: cfg.media.to }) + "\\n");
 }
@@ -37,7 +42,14 @@ const argv = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(["whisper-cli", ...argv]) + "\\n");
 if (argv.includes("--help")) process.exit(0);
 if (argv.includes("-dl")) { process.stderr.write("whisper_full_with_state: auto-detected language: en (p = " + (process.env.FAKE_P || "0.98") + ")\\n"); process.exit(0); }
-fs.writeFileSync(argv[argv.indexOf("-of") + 1] + ".srt", "1\\n00:00:01,000 --> 00:00:02,000\\nhello from whisper\\n");
+argv.forEach((arg, i) => {
+  if (argv[i - 1] === "-of") fs.writeFileSync(arg + ".srt", "1\\n00:00:01,000 --> 00:00:02,000\\nhello from whisper\\n");
+});
+`;
+
+const FAKE_VAD = `#!/bin/sh
+[ -n "$FAKE_SPEECH" ] || exit 1
+echo "$FAKE_SPEECH"
 `;
 
 function hasFfmpeg() {
@@ -72,6 +84,7 @@ function withSandbox(fake, run) {
   fs.writeFileSync(model, "");
   fs.writeFileSync(path.join(bin, "yt-dlp"), FAKE_YTDLP, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "whisper-cli"), FAKE_WHISPER, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "whisper-vad-speech-segments"), FAKE_VAD, { mode: 0o755 });
   if (fake.stubProbe) {
     fs.writeFileSync(path.join(bin, "ffprobe"), "#!/bin/sh\necho 7.000000\n", { mode: 0o755 });
   }
@@ -87,7 +100,9 @@ function withSandbox(fake, run) {
           encoding: "utf8",
           env: {
             ...process.env,
+            XDG_CACHE_HOME: path.join(dir, "cache"),
             FAKE_P: fake.confidence ?? "",
+            FAKE_SPEECH: fake.speech ?? "",
             PATH: `${bin}:${process.env.PATH}`,
             FAKE_YTDLP: JSON.stringify(resolve(fake)),
             FAKE_LOG: log,
@@ -807,11 +822,12 @@ test("YouTube's 'This video is unavailable' gets a hint", () => {
   assert.match(explainFailure("ERROR: [youtube] abc: This video is unavailable\n").hint, /unavailable/);
 });
 
-test("--max-res limits the download under its own name, and a sheet on its own defaults to 720", { skip: !hasFfmpeg() }, () => {
+test("--max-res limits the download under its own name, and looking at a link never fetches 4K", { skip: !hasFfmpeg() }, () => {
   const fake = { media: { from: "$DIR/ramp.mp4", to: "$OUT/Ramp.mp4" }, info: { title: "Ramp", duration: 4 } };
   withSandbox(fake, ({ dir, out, grabit, calls }) => {
     makeRamp(path.join(dir, "ramp.mp4"));
     const asked = (...flags) => {
+      fs.rmSync(path.join(out, "Ramp.mp4"), { force: true });
       assert.equal(grabit("https://youtu.be/abc", "-o", out, ...flags, "--json").status, 0);
       const call = calls().at(-1);
       return { sort: call.includes("-S") ? call[call.indexOf("-S") + 1] : null, name: path.basename(call[call.indexOf("-o") + 1]) };
@@ -820,10 +836,12 @@ test("--max-res limits the download under its own name, and a sheet on its own d
     assert.deepEqual(asked("--sheet"), { sort: "res:720", name: "%(title)s (max 720p).%(ext)s" });
     assert.deepEqual(asked("--video"), { sort: null, name: "%(title)s.%(ext)s" });
     assert.equal(asked("--video", "--sheet").sort, null);
-    assert.equal(asked("--sheet", "--frames", "1").sort, null);
-    assert.equal(asked("--sheet", "--crop", "0,0,50%,50%").sort, null);
+    assert.equal(asked("--sheet", "--frames", "1").sort, "res:1080");
+    assert.equal(asked("--frames", "1", "--crop", "0,0,50%,50%").sort, "res:1080");
+    assert.equal(asked("--frames", "1", "--video").sort, null);
     assert.equal(asked("--video", "--max-res", "480p").sort, "res:480");
-    assert.equal(asked("--mp4", "--max-res", "480").sort, "vcodec:h264,res:480,acodec:aac");
+    assert.equal(asked("--mp4", "--max-res", "480").sort, "res:480,vcodec:h264,acodec:aac");
+    assert.equal(asked("--mp4", "--max-res", "1080").sort, "vcodec:h264,res:1080,acodec:aac");
 
     assert.match(JSON.parse(grabit("https://youtu.be/abc", "--max-res", "720", "--json").stdout).error, /--video, --frames or --sheet/);
     assert.match(JSON.parse(grabit(path.join(dir, "ramp.mp4"), "-o", out, "--video", "--max-res", "720", "--json").stdout).error, /with a link/);
@@ -878,4 +896,145 @@ test("an unsure language detection comes with a warning", { skip: !hasFfmpeg() }
       }
     });
   }
+});
+
+test("--frames at the video's own rate keeps every frame, even with millisecond timestamps", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    for (const name of ["clip.mp4", "clip.mkv"]) {
+      const source = path.join(dir, name);
+      spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=64x48:r=30:d=3", "-c:v", "libx264", source]);
+      assert.equal(JSON.parse(grabit(source, "-o", out, "--frames", "30", "--json").stdout).frames.count, 90, name);
+      assert.equal(JSON.parse(grabit(source, "-o", out, "--sheet", "--json").stdout).sheets.length, 1, name);
+    }
+  });
+});
+
+test("whisper hears each stretch of speech at its own time, across long pauses", { skip: !hasFfmpeg() }, () => {
+  const speech = "Speech segment 0: start = 0.00, end = 70.00\nSpeech segment 1: start = 280.00, end = 400.00";
+  withSandbox({ speech }, ({ dir, out, grabit, calls }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--transcript", "--json").stdout);
+    assert.match(fs.readFileSync(result.transcript.file, "utf8"), /^1\n00:00:03,500 --> 00:00:04,0\d\d\nhello from whisper\n$/);
+    assert.equal(calls().filter((call) => call.includes("-osrt")).length, 1);
+  });
+});
+
+test("sound without speech is still transcribed, with a warning", { skip: !hasFfmpeg() }, () => {
+  withSandbox({ speech: "Detected 0 speech segments:" }, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--transcript", "--json").stdout);
+    assert.equal(result.transcript.cues, 1);
+    assert.match(result.warning, /no clear speech found.*transcript may be wrong/);
+  });
+});
+
+test("a missing output folder is created, a file in its place is refused", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const target = path.join(out, "new", "folder");
+    assert.ok(fs.existsSync(JSON.parse(grabit(source, "-o", target, "--section", "1-2", "--json").stdout).files[0].file));
+    assert.match(JSON.parse(grabit(source, "-o", source, "--json").stdout).error, /is a file, not a directory/);
+  });
+});
+
+test("links with the same title get their own files, and repeating one reuses its file", { skip: !hasFfmpeg() }, () => {
+  const fake = { keepsExisting: true, media: { from: "$DIR/ramp.mp4", to: "$OUT/Video by ana.mp4" }, info: { id: "ana", title: "Video by ana", duration: 4, extractor: "ig" } };
+  withSandbox(fake, ({ dir, out, grabit, calls }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const save = (id, ...flags) => {
+      fake.info.webpage_url = `https://ig.com/${id}`;
+      return path.basename(JSON.parse(grabit(`https://ig.com/${id}`, "-o", out, "--video", ...flags, "--json").stdout).files[0].file);
+    };
+
+    assert.equal(save("one"), "Video by ana.mp4");
+    assert.equal(save("two"), "Video by ana (ana).mp4");
+    const downloads = calls().length;
+    assert.equal(save("one"), "Video by ana.mp4");
+    assert.equal(calls().length, downloads + 1);
+    assert.equal(save("one", "--mp4"), "Video by ana (ana 2).mp4");
+  });
+});
+
+test("nothing grabit didn't make is overwritten", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const edited = path.join(dir, "ramp.srt");
+    fs.writeFileSync(edited, "by hand");
+    const run = (...argv) => JSON.parse(grabit(source, "-o", dir, ...argv, "--json").stdout);
+
+    assert.equal(run("--transcript").transcript.file, path.join(dir, "ramp (2).srt"));
+    assert.equal(run("--transcript").transcript.file, path.join(dir, "ramp (2).srt"));
+    assert.equal(fs.readFileSync(edited, "utf8"), "by hand");
+
+    const crop = path.join(dir, "ramp crop.mp4");
+    fs.writeFileSync(crop, "mine");
+    assert.match(run("--video", "--crop", "0,0,1,1").error, /less than 2 pixels/);
+    assert.equal(run("--video", "--crop", "0,0,32,24").files[0].file, path.join(dir, "ramp crop (2).mp4"));
+    assert.equal(run("--video", "--crop", "0,0,16,16").files[0].file, path.join(dir, "ramp crop (3).mp4"));
+    assert.equal(fs.readFileSync(crop, "utf8"), "mine");
+    assert.ok(!fs.readdirSync(dir).some((name) => name.startsWith(".grabit")));
+  });
+});
+
+test("--mp4 converts what wouldn't play anywhere, from a link or a file", { skip: !hasFfmpeg() }, () => {
+  const fake = { media: { from: "$DIR/vp9.mp4", to: "$OUT/Clip.mp4" }, info: { id: "abc", title: "Clip", duration: 1 } };
+  withSandbox(fake, ({ dir, out, grabit }) => {
+    const source = path.join(dir, "vp9.mp4");
+    spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x48:d=1", "-c:v", "libvpx-vp9", source]);
+    for (const from of ["https://youtu.be/abc", source]) {
+      const { file } = JSON.parse(grabit(from, "-o", out, "--mp4", "--json").stdout).files[0];
+      assert.notEqual(file, source);
+      const codec = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0", file], { encoding: "utf8" }).stdout.trim();
+      assert.equal(codec, "h264,yuv420p");
+    }
+  });
+});
+
+test("stills of a local section come straight from the file, at its own times", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = makeRamp(path.join(dir, "ramp 100%.mp4"));
+    const result = JSON.parse(grabit(source, "-o", out, "--section", "1.35-3.35", "--frames", "5", "--sheet", "--transcript", "--json").stdout);
+    assert.equal(result.files[0].file, source);
+    assert.equal(result.frames.first, 1.4);
+    assert.ok(Math.abs(meanLuma(path.join(result.frames.dir, "t000001.400.jpg")) - meanLuma(stillAt(source, 1.4, path.join(dir, "ref.jpg")))) < 1);
+    assert.match(fs.readFileSync(result.transcript.file, "utf8"), /00:00:02,350/);
+    assert.ok(!fs.readdirSync(out).some((name) => name.endsWith(").mp4")));
+  });
+});
+
+test("captions repeated after a pause stay apart, and sections trim the ones on their edges", () => {
+  const cue = (n, from, to, text) => `${n}\n00:00:0${from} --> 00:00:0${to}\n${text}\n`;
+  const fake = {
+    meta: { id: "abc", title: "Zoo", language: "en", subtitles: { en: [{}] } },
+    captions: [cue(1, "0,100", "0,300", "Yes."), cue(2, "1,200", "1,800", "No."), cue(3, "2,000", "2,400", "Yes.")].join("\n"),
+  };
+  withSandbox(fake, ({ out, grabit, calls }) => {
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--section", "1-1.5", "--json", "--", "--add-header", "X: y").stdout);
+    assert.equal(fs.readFileSync(result.transcript.file, "utf8"), "1\n00:00:01,200 --> 00:00:01,500\nNo.\n");
+    assert.ok(calls().every((call) => call.includes("--add-header")));
+  });
+});
+
+test("cover art is not a video, and other comments are not a clip's origin", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const ramp = makeRamp(path.join(dir, "ramp.mp4"));
+    const song = path.join(dir, "song.mp3");
+    spawnSync("ffmpeg", ["-v", "error", "-i", ramp, "-i", stillAt(ramp, 1, path.join(dir, "cover.jpg")), "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic", song]);
+    assert.match(JSON.parse(grabit(song, "-o", out, "--sheet", "--json").stdout).error, /no video stream/);
+    assert.equal(JSON.parse(grabit(song, "-o", out, "--json").stdout).kind, "audio");
+
+    const noted = path.join(dir, "noted.mp4");
+    spawnSync("ffmpeg", ["-v", "error", "-i", ramp, "-c", "copy", "-metadata", "title=grabit clip from 42s", "-metadata", "comment=human notes", noted]);
+    assert.equal(JSON.parse(grabit(noted, "-o", out, "--sheet", "--json").stdout).note, undefined);
+    const { file } = JSON.parse(grabit(noted, "-o", out, "--video", "--section", "1-2", "--json").stdout).files[0];
+    const comment = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format_tags=comment", "-of", "csv=p=0", file], { encoding: "utf8" }).stdout.trim();
+    assert.equal(comment, "human notes | grabit clip from 1s");
+  });
+});
+
+test("options without a usable value say so", () => {
+  const error = (...argv) => JSON.parse(spawnSync(process.execPath, [CLI, "https://youtu.be/abc", ...argv], { encoding: "utf8" }).stdout).error;
+  assert.match(error("-o", "--json"), /^-o needs a value \(got --json\)/);
+  assert.match(error("--json", "--lang"), /^--lang needs a value \(got nothing\)/);
+  assert.match(error("--json", "--frames", "Infinity"), /--frames expects/);
 });

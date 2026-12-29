@@ -30,7 +30,8 @@
   "files": [
     "cli.js",
     "lib/",
-    "assets/readme-banner.svg"
+    "assets/readme-banner.svg",
+    "assets/vad/"
   ],
   "engines": {
     "node": ">=18"
