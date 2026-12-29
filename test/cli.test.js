@@ -690,6 +690,47 @@ test("--version reports the package version, unless it belongs to yt-dlp", () =>
   });
 });
 
+const FAKE_NPM = `#!/usr/bin/env node
+const fs = require("fs");
+const [command] = process.argv.slice(2);
+if (command === "view") console.log(process.env.FAKE_LATEST);
+if (command === "root") console.log(process.env.FAKE_ROOT);
+if (command === "install") fs.appendFileSync(process.env.FAKE_LOG, process.argv.slice(2).join(" ") + "\\n");
+`;
+
+test("update runs npm only for a copy npm installed, and only when there is something newer", () => {
+  withSandbox({}, ({ dir }) => {
+    fs.writeFileSync(path.join(dir, "bin", "npm"), FAKE_NPM, { mode: 0o755 });
+    const { version } = require("../package.json");
+    const install = (root) => {
+      const copy = path.join(dir, root, "@logbookfordevs", "grabit");
+      for (const file of ["cli.js", "lib", "package.json"]) {
+        fs.cpSync(path.join(__dirname, "..", file), path.join(copy, file), { recursive: true });
+      }
+      return path.join(copy, "cli.js");
+    };
+    const [global, elsewhere] = [install("global"), install("elsewhere")];
+    const log = path.join(dir, "npm.log");
+    const run = (cli, latest) =>
+      JSON.parse(
+        spawnSync(process.execPath, [cli, "update", "--json"], {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, FAKE_LATEST: latest, FAKE_ROOT: path.join(dir, "global"), FAKE_LOG: log },
+        }).stdout
+      );
+
+    assert.equal(run(global, version).updated, false);
+    assert.match(run(elsewhere, "99.0.0").command, /^npm install -g/);
+    assert.match(run(CLI, "99.0.0").command, /^git -C .* pull$/);
+    assert.ok(!fs.existsSync(log));
+
+    const done = run(global, "99.0.0");
+    assert.equal(done.updated, true);
+    assert.match(done.reminder, /brew upgrade yt-dlp/);
+    assert.equal(fs.readFileSync(log, "utf8"), "install -g @logbookfordevs/grabit@latest\n");
+  });
+});
+
 test("local inputs are validated before any work", () => {
   withSandbox({}, ({ out, grabit }) => {
     assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);

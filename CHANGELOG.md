@@ -5,6 +5,7 @@
 ### Added
 
 - `-v` / `--version` shows the installed version.
+- `grabit update` installs the latest release with npm when npm installed grabit, and otherwise says what to run. It also reminds you to update yt-dlp when downloads fail.
 
 ## 1.1.0 - 2026-12-29
 

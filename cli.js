@@ -8,6 +8,7 @@ const { spawnSync } = require("child_process");
 
 const { version } = require("./package.json");
 const { GrabitError } = require("./lib/errors");
+const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
 const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters } = require("./lib/media");
 const {
@@ -682,6 +683,7 @@ function printHelp() {
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
       "Usage: grabit <URL or FILE> [options] [-- YT_DLP_OPTIONS...]\n" +
       "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
+      "       grabit update      Update grabit itself from npm\n" +
       "       grabit models list | install <name>   Whisper models, like large-v3-turbo or base\n" +
       "\n" +
       "Media:\n" +
@@ -946,6 +948,31 @@ function runModels(argv) {
   }
 }
 
+function runUpdate(argv) {
+  if (argv.some((arg) => arg !== "--json")) {
+    die("`grabit update` takes no options besides --json");
+  }
+  try {
+    const result = update();
+    if (jsonMode) {
+      process.stdout.write(`${JSON.stringify({ ok: true, kind: "update", ...result })}\n`);
+      return;
+    }
+    const { from, latest, updated, command, reminder } = result;
+    const status = updated
+      ? `updated grabit ${from} -> ${latest}`
+      : command
+        ? `grabit ${latest} is out (you have ${from}). Update with: ${command}`
+        : `grabit ${from} is up to date`;
+    process.stdout.write(`${status}\n${theme.caption(reminder)}\n`);
+  } catch (error) {
+    if (error instanceof GrabitError) {
+      die(error.message, 1, error.hint);
+    }
+    throw error;
+  }
+}
+
 async function main(argv = process.argv) {
   const ownArgs = argv.slice(2);
   const passthroughStart = ownArgs.indexOf("--");
@@ -953,6 +980,10 @@ async function main(argv = process.argv) {
   const beforePassthrough = passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart);
   if (beforePassthrough.some((arg) => arg === "-v" || arg === "--version")) {
     process.stdout.write(jsonMode ? `${JSON.stringify({ ok: true, version })}\n` : `${version}\n`);
+    return;
+  }
+  if (ownArgs[0] === "update") {
+    runUpdate(ownArgs.slice(1));
     return;
   }
   if (ownArgs[0] === "models") {
