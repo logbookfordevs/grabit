@@ -89,7 +89,7 @@ function withSandbox(fake, run) {
             PATH: `${bin}:${process.env.PATH}`,
             FAKE_YTDLP: JSON.stringify(resolve(fake)),
             FAKE_LOG: log,
-            GRABIT_WHISPER_MODEL: model,
+            GRABIT_WHISPER_MODEL: fake.model ? resolve(fake.model) : model,
           },
         }),
     });
@@ -136,6 +136,7 @@ test("parseArgs keeps the existing direct URL flow", () => {
     crop: null,
     zoom: null,
     sheet: false,
+    info: false,
   });
 });
 
@@ -556,6 +557,76 @@ test("video results carry their size, and analyzing a saved clip warns that time
 
     const again = JSON.parse(grabit(cut.files[0].file, "-o", out, "--sheet", "--json").stdout);
     assert.match(again.note, /times start at 0/);
+  });
+});
+
+test("--info describes a link or a file and saves nothing", { skip: !hasFfmpeg() }, () => {
+  const meta = { id: "abc", title: "Zoo", duration: 19, width: 320, height: 240, subtitles: { en: [{}], de: [{}], live_chat: [{}] }, webpage_url: "https://youtu.be/abc", extractor: "youtube" };
+  withSandbox({ meta }, ({ dir, out, grabit, calls }) => {
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", path.join(out, "missing"), "--info", "--json").stdout);
+    assert.deepEqual(result.info, { title: "Zoo", duration: 19, width: 320, height: 240, language: null, captions: ["en", "de"], id: "abc", url: "https://youtu.be/abc", site: "youtube" });
+    assert.ok(calls().every((call) => call.includes("-J")));
+
+    const source = makeRamp(path.join(dir, "ramp.mp4"));
+    const local = JSON.parse(grabit(source, "--info", "--json").stdout).info;
+    assert.deepEqual([local.duration, local.width, local.height], [4, 64, 48]);
+    assert.deepEqual(fs.readdirSync(out), []);
+
+    assert.match(JSON.parse(grabit(source, "--info", "--sheet", "--json").stdout).error, /can't be combined/);
+  });
+});
+
+test("--captions-only hears the language when the video doesn't say it, and keeps no audio", { skip: !hasFfmpeg() }, () => {
+  const fake = {
+    meta: { id: "abc", title: "Zoo", subtitles: { en: [{}], de: [{}] } },
+    media: { from: "$DIR/ramp.mp4", to: "$OUT/sample.mp3" },
+    info: { title: "Zoo", duration: 4 },
+    captions: CAPTIONS,
+  };
+  withSandbox(fake, ({ dir, out, grabit, calls }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const folder = path.join(out, "captions");
+    fs.mkdirSync(folder);
+    const result = JSON.parse(grabit("https://youtu.be/abc", "-o", folder, "--captions-only", "--section", "2-60", "--json").stdout);
+
+    assert.equal(result.transcript.language, "en");
+    assert.equal(result.transcript.language_detected_by, "whisper");
+    assert.deepEqual(fs.readdirSync(folder), [path.basename(result.transcript.file)]);
+    const sample = calls().find((call) => call.includes("--download-sections"));
+    assert.equal(sample[sample.indexOf("--download-sections") + 1], "*2-32");
+  });
+});
+
+test("a failed run leaves no temporary audio or folders behind", { skip: !hasFfmpeg() }, () => {
+  const fake = { meta: { id: "abc", title: "Zoo", subtitles: { de: [{}] } }, media: { from: "$DIR/ramp.mp4", to: "$OUT/sample.mp3" }, info: { title: "Zoo", duration: 4 } };
+  withSandbox(fake, ({ dir, out, grabit }) => {
+    makeRamp(path.join(dir, "ramp.mp4"));
+    const temp = path.join(dir, "tmp");
+    fs.mkdirSync(temp);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = temp;
+    try {
+      const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, "--captions-only", "--json").stdout);
+      assert.match(result.error, /doesn't say which language/);
+      assert.deepEqual(fs.readdirSync(temp), []);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = previous;
+      }
+    }
+  });
+});
+
+test("without a whisper model, the error offers the site's languages before a download", { skip: !hasFfmpeg() }, () => {
+  const fake = { meta: { id: "abc", title: "Zoo", subtitles: { en: [{}], de: [{}] } }, media: { to: "$OUT/Zoo.mp3" }, info: { title: "Zoo", duration: 4 }, model: "$DIR/absent.bin" };
+  withSandbox(fake, ({ out, grabit }) => {
+    for (const mode of ["--captions-only", "--transcript"]) {
+      const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, mode, "--json").stdout);
+      assert.match(result.error, /GRABIT_WHISPER_MODEL points to a missing file/);
+      assert.match(result.hint, /^Pass --lang with one of: en, de .*Or, for whisper: Put a whisper\.cpp model/);
+    }
   });
 });
 
