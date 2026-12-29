@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>grabit é mesmo agent-friendly?</title>
+<meta name="claude:search" content="Comparativo prático entre a ferramenta de linha de comando grabit e yt-dlp, ffmpeg e whisper usados direto, do ponto de vista de um agente. Tem tarefas lado a lado, tamanho das respostas, folhas de contato e as falhas encontradas.">
+<style>
+/* uma coluna de leitura; comparações em duas colunas que empilham no celular */
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1d2326;--muted:#5d686c;--line:#d8d5cc;--sea:#0f6e68;--warn:#a4481f;--code:#eeebe3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121719;--card:#1a2124;--ink:#e6e9e7;--muted:#97a3a6;--line:#2e383c;--sea:#5cc4bb;--warn:#e68a5c;--code:#0e1315;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121719;--card:#1a2124;--ink:#e6e9e7;--muted:#97a3a6;--line:#2e383c;--sea:#5cc4bb;--warn:#e68a5c;--code:#0e1315;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 18px 64px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 12px;text-wrap:balance}
+h2{font-size:1.25rem;margin:44px 0 12px;text-wrap:balance}
+h3{font-size:1rem;margin:24px 0 8px}
+p{max-width:68ch;margin:0 0 12px}
+.muted{color:var(--muted);font-size:.9rem}
+.verdict{border-left:4px solid var(--sea);padding:2px 0 2px 16px;font-size:1.1rem}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:.8rem}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:.83rem}
+code{background:var(--code);padding:1px 4px;border-radius:4px}
+pre{background:var(--code);padding:12px;border-radius:8px;overflow-x:auto;margin:0;white-space:pre}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.two>div{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.two b{display:block;margin-bottom:8px}
+.bar{display:grid;grid-template-columns:150px 1fr 76px;gap:10px;align-items:center;margin:6px 0;font-size:.88rem;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:10px;border-radius:3px;background:var(--sea);min-width:2px}
+.bar i.raw{background:var(--muted)}
+.bar span:last-child{text-align:right}
+img{max-width:100%;height:auto;border-radius:6px;display:block}
+.gap{border-left:4px solid var(--warn);background:var(--card);border-radius:0 8px 8px 0;padding:12px 14px;margin:10px 0}
+.gap b{display:block}
+.gap p{margin:4px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>O grabit é mesmo agent-friendly?</h1>
+<p class="verdict">Sim. Para baixar, cortar, transcrever e olhar um vídeo, o agente escreve menos, lê respostas muito menores e recebe erros que dizem o que fazer. As falhas da primeira rodada foram corrigidas; o que ainda falta está no fim.</p>
+<p class="muted">Revisado em 29/12/2026 com o grabit 1.1.1 publicado no npm, yt-dlp 2026.12.12, ffmpeg 9.1 (Homebrew) e whisper-cli com o modelo base, em um Mac. Uma execução por caso. Nenhum agente foi testado às cegas; isto mede o que ele precisa escrever e o que recebe de volta.</p>
+
+<h2>Quanto o agente precisa ler</h2>
+<p>Tamanho da saída em bytes. Menor é melhor, porque tudo isso entra no contexto.</p>
+<h3>Aprender a ferramenta (--help)</h3>
+<div class="bar"><span>grabit</span><div><i style="width:4.1%"></i></div><span>2.756</span></div>
+<div class="bar"><span>yt-dlp + ffmpeg</span><div><i class="raw" style="width:100%"></i></div><span>67.028</span></div>
+<p class="muted">O <code>ffmpeg -h</code> (4.456 bytes) é só o resumo; a sintaxe dos filtros nem aparece nele.</p>
+<h3>Baixar 10 s de um vídeo, com corte preciso</h3>
+<div class="bar"><span>grabit --json</span><div><i style="width:5.7%"></i></div><span>522</span></div>
+<div class="bar"><span>yt-dlp</span><div><i class="raw" style="width:100%"></i></div><span>9.080</span></div>
+<h3>Vídeo indisponível</h3>
+<div class="bar"><span>grabit --json</span><div><i style="width:40%"></i></div><span>162</span></div>
+<div class="bar"><span>yt-dlp</span><div><i class="raw" style="width:100%"></i></div><span>406</span></div>
+<p class="muted">As respostas do yt-dlp e do ffmpeg são da primeira rodada, no mesmo dia e com as mesmas versões. Não comparamos velocidade.</p>
+
+<h2>Lado a lado</h2>
+<h3>Folha de contato de um trecho, a partir do link</h3>
+<div class="two">
+<div><b>grabit: 1 comando</b><pre>grabit URL --section 1:00-1:10 \
+  --sheet --json -- \
+  -S vcodec:h264,res:720</pre></div>
+<div><b>Direto: 2 comandos</b><pre>yt-dlp --no-playlist \
+  --download-sections '*60-70' \
+  --force-keyframes-at-cuts \
+  -S vcodec:h264,res:720,acodec:aac \
+  --merge-output-format mp4 \
+  -o '%(title)s.%(ext)s' URL
+
+ffmpeg -i video.mp4 -vf \
+ "fps=3.6,scale=384:-1,tile=6x6,format=yuvj420p" \
+ -frames:v 1 sheet.jpg</pre></div>
+</div>
+<p style="margin-top:12px">No caso direto, a primeira versão do comando <code>ffmpeg</code> falhou (“Non full-range YUV”) até entrar o <code>format=yuvj420p</code>. O agente também precisa calcular o <code>fps</code> a partir da duração.</p>
+<div class="two">
+<div><b>grabit: com o tempo em cada quadro</b><img src="sheet-grabit.jpg" alt="Folha de contato do grabit, 36 quadros com horário embaixo de cada um"></div>
+<div><b>ffmpeg: sem tempo</b><img src="sheet-ffmpeg.jpg" alt="Folha de contato feita direto no ffmpeg, sem horários"></div>
+</div>
+<p class="muted">Os horários do grabit são os do vídeo original: 1:00 a 1:09. Imagens de Big Buck Bunny, © Blender Foundation, CC BY 3.0.</p>
+
+<h3>Legendas só de um trecho (5 s a 15 s)</h3>
+<div class="two">
+<div><b>grabit: acerta o trecho e o idioma</b><pre>grabit URL --captions-only \
+  --section 5-15 --json
+# ouve o idioma: en
+# 4 falas, de 5,3 s a 15,7 s</pre></div>
+<div><b>yt-dlp: ignora o trecho nas legendas</b><pre>yt-dlp --skip-download --write-subs \
+  --sub-langs en --convert-subs srt \
+  --download-sections '*5-15' URL
+# salva o vídeo inteiro,
+# começando em 1,2 s</pre></div>
+</div>
+
+<h2>O que o grabit aceita</h2>
+<div class="scroll"><table>
+<tr><th>No grabit</th><th>Direto seria</th><th>O que ele resolve</th></tr>
+<tr><td>link, sem opções</td><td><code>yt-dlp -x --audio-format mp3 --audio-quality 0</code></td><td>Padrões já escolhidos</td></tr>
+<tr><td><code>--video</code>, <code>--mp4</code></td><td><code>-S</code>, <code>--merge-output-format</code>, <code>--remux-video</code></td><td>Não precisa conhecer codecs</td></tr>
+<tr><td><code>--section</code></td><td><code>--download-sections</code> (link) ou <code>-ss/-to</code> (arquivo)</td><td>Mesma opção para link e arquivo, nome próprio para o clipe</td></tr>
+<tr><td><code>--transcript</code></td><td>yt-dlp para legendas, ou ffmpeg para WAV e whisper-cli</td><td>Escolhe a fonte e mantém o relógio do original</td></tr>
+<tr><td><code>--frames</code></td><td><code>ffmpeg -vf select…</code> e renomear</td><td>Cada arquivo leva seu tempo no nome</td></tr>
+<tr><td><code>--sheet</code></td><td><code>tile</code>, com cálculo de fps e grade</td><td>Tempo em cada quadro, que este ffmpeg não escreve (sem <code>drawtext</code>)</td></tr>
+<tr><td><code>--crop</code>, <code>--zoom</code></td><td><code>crop=L:A:X:Y,scale=…</code></td><td>Erro se o recorte sai da imagem, em vez de deslocar calado</td></tr>
+<tr><td><code>--info</code></td><td><code>yt-dlp -J</code> ou <code>ffprobe</code></td><td>Título, duração, tamanho e idiomas de legenda, sem baixar</td></tr>
+<tr><td><code>models list / install</code></td><td><code>curl</code> no Hugging Face</td><td>Retoma o download e confere o SHA-256</td></tr>
+<tr><td><code>doctor</code>, <code>update</code>, <code>--version</code></td><td>Conferir cada ferramenta na mão</td><td>Diz o que falta e como instalar</td></tr>
+<tr><td><code>--json</code></td><td><code>--print</code> e <code>ffprobe</code></td><td>Um objeto, com <code>error</code> e <code>hint</code></td></tr>
+<tr><td><code>-- …</code></td><td>opções do yt-dlp</td><td>Válvula de escape. Não existe equivalente para o ffmpeg</td></tr>
+</table></div>
+
+<h2>O que a primeira rodada achou, e como ficou</h2>
+<div class="scroll"><table>
+<tr><th>Falha</th><th>Na 1.1.1</th></tr>
+<tr><td>Folha de um clipe já cortado zerava o relógio sem aviso</td><td>O JSON traz um <code>note</code> e o help ensina a juntar <code>--section</code> e <code>--sheet</code></td></tr>
+<tr><td><code>--help</code> com códigos de cor fora do terminal</td><td>Sai limpo</td></tr>
+<tr><td>Argumento errado sem dica</td><td><code>--frame</code> responde “Did you mean --frames?” e <code>--section=1-2</code> funciona</td></tr>
+<tr><td><code>--crop</code> sem saber o tamanho do vídeo</td><td>JSON traz <code>width</code> e <code>height</code></td></tr>
+<tr><td>Não dava para só consultar um link</td><td><code>--info</code></td></tr>
+<tr><td>Legendas sem idioma declarado pediam segunda chamada</td><td>O grabit ouve um trecho e escolhe</td></tr>
+</table></div>
+
+<h2>Onde ele ainda pode atrapalhar</h2>
+<div class="gap"><b>Não há opção para limitar a resolução</b><p>Sem <code>-- -S res:720</code>, um link pode baixar muito mais do que o agente precisa para olhar. É preciso conhecer a sintaxe do yt-dlp justamente aqui.</p></div>
+<div class="gap"><b>Um clipe salvo continua começando em 0</b><p>Há aviso, mas ele depende do nome que o grabit deu ao arquivo. Um clipe renomeado não avisa.</p></div>
+<div class="gap"><b>O --crop ainda exige olhar um quadro antes</b><p>O tamanho vem no JSON, mas onde está o que interessa o agente precisa descobrir.</p></div>
+<div class="gap"><b>A detecção de idioma pode errar</b><p>Ela ouve até 30 s. Música ou outra língua no começo do trecho enganam; o JSON diz que foi detectado, e <code>--lang</code> corrige.</p></div>
+<div class="gap"><b>Não há equivalente do “--” para o ffmpeg</b><p>Filtros e análises que o grabit não faz continuam sendo ffmpeg direto.</p></div>
+
+<h2>Próximo passo sugerido</h2>
+<p>A lacuna mais útil de fechar é a resolução, com algo como <code>--max-height 720</code>. E o teste que falta é pôr um agente sem contexto para resolver as mesmas tarefas com e sem o grabit.</p>
+</main>
+</body>
+</html>

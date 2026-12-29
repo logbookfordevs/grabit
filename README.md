@@ -90,6 +90,10 @@ cue at `00:01:32,000` is 1:32 into the source, even inside a 1:30 section.
 
 ### For scripts and agents
 
+How does it compare with calling yt-dlp, ffmpeg and whisper directly? See the
+[agent-friendliness report](docs/agent-friendly/index.html) (in Portuguese; open
+it in a browser).
+
 ```bash
 grabit "URL" --json
 # {"ok":true,"kind":"audio","files":[{"file":"/Users/me/Downloads/Song.mp3","title":"Song","duration":212.04,"source_duration":212,"bytes":5091234,"id":"abc","url":"https://...","site":"youtube"}]}
