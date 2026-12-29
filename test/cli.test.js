@@ -429,6 +429,29 @@ test("file names stay free of glob characters while the JSON keeps the real titl
   });
 });
 
+test("a local WebM with no duration in its header is measured and cut", { skip: !hasFfmpeg() }, () => {
+  withSandbox({}, ({ dir, out, grabit }) => {
+    const source = path.join(dir, "recording.webm");
+    // Writing to a pipe stops ffmpeg from seeking back to fill in the duration, like a browser recorder.
+    const recording = spawnSync(
+      "ffmpeg",
+      ["-v", "error", "-f", "lavfi", "-i", "sine=d=4", "-c:a", "libopus", "-f", "webm", "-"],
+      { maxBuffer: 16 * 1024 ** 2 }
+    );
+    fs.writeFileSync(source, recording.stdout);
+    const header = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source], { encoding: "utf8" });
+    assert.equal(header.stdout.trim(), "N/A");
+
+    const whole = JSON.parse(grabit(source, "-o", out, "--json").stdout);
+    assert.equal(whole.files[0].file, source);
+    assert.ok(Math.abs(whole.files[0].duration - 4) < 0.1, `duration was ${whole.files[0].duration}`);
+
+    const cut = JSON.parse(grabit(source, "-o", out, "--section", "1-3", "--json").stdout);
+    assert.ok(Math.abs(cut.files[0].duration - 2) < 0.1, `clip duration was ${cut.files[0].duration}`);
+    assert.ok(Math.abs(cut.files[0].source_duration - 4) < 0.1);
+  });
+});
+
 test("local inputs are validated before any work", () => {
   withSandbox({}, ({ out, grabit }) => {
     assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);

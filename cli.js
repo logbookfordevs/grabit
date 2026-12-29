@@ -7,7 +7,7 @@ const readline = require("readline/promises");
 const { spawnSync } = require("child_process");
 
 const { GrabitError } = require("./lib/errors");
-const { cutClip, extractFrames, hasVideo, measureDuration } = require("./lib/media");
+const { cutClip, extractFrames, hasFfprobe, hasVideo, measureDuration } = require("./lib/media");
 const {
   captionLanguages,
   collapseRepeats,
@@ -428,7 +428,7 @@ function useLocalFile(download, outputDir, source) {
   const title = path.basename(source, path.extname(source));
   const sourceDuration = measureDuration(source);
   if (sourceDuration === null) {
-    throw new GrabitError(`not a media file ffprobe can read: ${source}`, "Install ffmpeg (brew install ffmpeg) or check the file.");
+    throw new GrabitError(`not a media file ffprobe can read: ${source}`, hasFfprobe() ? "Check that the file is complete audio or video." : "Install ffmpeg (brew install ffmpeg).");
   }
 
   const stem = path.join(outputDir, download.section ? `${safeName(title)} ${sectionLabel(download.section)}` : safeName(title));
