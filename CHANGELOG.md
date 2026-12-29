@@ -2,6 +2,8 @@
 
 ## Next Release
 
+## 1.1.1 - 2026-12-29
+
 ### Added
 
 - `grabit doctor` checks yt-dlp, ffmpeg, ffprobe, whisper and its model, and says how to install what is missing.
@@ -14,6 +16,7 @@
 - Sections shorter than a second apart, like 2-2.4 and 2.5-2.9, no longer share a file name and overwrite each other.
 - A `--section` that starts past the end now says how long the video is.
 - A missing `ffprobe` is reported as such, not as an unreadable file.
+- `section.end` in `--json` no longer runs past the end of the video.
 
 ## 1.1.0 - 2026-12-29
 

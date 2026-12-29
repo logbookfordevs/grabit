@@ -336,6 +336,11 @@ function buildYtDlpArgs({
   return ytdlpArgs;
 }
 
+// The file keeps the range that was asked for in its name; the JSON says where it really ends.
+function clampSection(section, duration) {
+  return duration && section.end > duration ? { ...section, end: duration } : section;
+}
+
 function describeFile(file, extra) {
   const exists = fs.existsSync(file);
   return {
@@ -344,7 +349,7 @@ function describeFile(file, extra) {
     duration: exists ? measureDuration(file) : null,
     ...(exists ? dimensions(file) : null),
     source_duration: extra.source_duration ?? null,
-    ...(extra.section ? { section: extra.section } : {}),
+    ...(extra.section ? { section: clampSection(extra.section, extra.source_duration) } : {}),
     bytes: exists ? fs.statSync(file).size : null,
     id: extra.id ?? null,
     url: extra.url ?? null,

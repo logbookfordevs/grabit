@@ -769,6 +769,10 @@ test("sections shorter than a second get their own files, and one past the end s
 
     assert.equal(run("--section", "2-2.4").files[0].file, path.join(out, "ramp (0m02s-0m02.4s).mp3"));
     assert.equal(run("--section", "2.5-2.9").files[0].file, path.join(out, "ramp (0m02.5s-0m02.9s).mp3"));
+    const overrun = run("--section", "3-30").files[0];
+    assert.deepEqual(overrun.section, { start: 3, end: 4 });
+    assert.equal(overrun.file, path.join(out, "ramp (0m03s-0m30s).mp3"));
+
     for (const extra of [[], ["--sheet"]]) {
       assert.equal(run("--section", "20-30", ...extra).error, "--section starts at 0:20, but the video is 0:04 long");
     }
