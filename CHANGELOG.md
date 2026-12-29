@@ -2,6 +2,18 @@
 
 ## Next Release
 
+### Added
+
+- `--max-res 720` limits how large a video is downloaded. The limit goes into the file name, like `(max 720p)`, so a later full download isn't skipped.
+- `--crop` takes percentages, like `0,75%,100%,25%` for the bottom quarter.
+- Clips remember where they were cut from, so analyzing one says so even after it is renamed.
+
+### Changed
+
+- `--sheet` on its own now downloads a link at up to 720p, since it shrinks every still anyway. Add `--video` or `--max-res` to choose otherwise.
+- When grabit has to hear the language, it listens to the middle instead of the start, and adds a `warning` if whisper isn't sure.
+- A whisper transcript without `--lang` now reports the language it heard instead of `auto`.
+
 ## 1.1.1 - 2026-12-29
 
 ### Added
