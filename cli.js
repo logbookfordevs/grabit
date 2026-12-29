@@ -911,13 +911,15 @@ function runModels(argv) {
   const usage = "Use `grabit models list` or `grabit models install <name>`.";
   try {
     if (action === "list" && rest.length === 0) {
-      const { dir, models } = listModels();
+      const { dir, models, available } = listModels();
       if (jsonMode) {
-        process.stdout.write(`${JSON.stringify({ ok: true, kind: "models", dir, models })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, kind: "models", dir, models, available })}\n`);
         return;
       }
       const lines = models.map((model) => `${model.used ? "*" : " "} ${model.name}  ${formatSize(model.bytes)}  ${model.file}`);
-      process.stdout.write(lines.length ? `${lines.join("\n")}\n* = the one grabit uses\n` : `No models in ${dir}. Run grabit models install large-v3-turbo.\n`);
+      const installed = lines.length ? `${lines.join("\n")}\n* = the one grabit uses\n` : `No models in ${dir}.\n`;
+      const offers = available.map(({ name, size, use }) => `  ${name}  ${size}  ${use}`);
+      process.stdout.write(installed + (offers.length ? `\nTo install (grabit models install <name>):\n${offers.join("\n")}\n` : ""));
       return;
     }
     if (action === "install" && rest.length <= 1) {

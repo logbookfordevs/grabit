@@ -668,7 +668,9 @@ test("models install resumes, verifies and lists what grabit will use", () => {
     assert.deepEqual(done, { name: "base", file, bytes: 21, used: true, downloaded: true });
     assert.equal(fs.readFileSync(file, "utf8"), "pretend-model-weights");
     assert.equal(run("ok", "install", "base").model.downloaded, false);
-    assert.deepEqual(run("ok", "list").models.map((model) => [model.name, model.used]), [["base", true]]);
+    const listed = run("ok", "list");
+    assert.deepEqual(listed.models.map((model) => [model.name, model.used]), [["base", true]]);
+    assert.deepEqual(listed.available.map((model) => model.name), ["large-v3-turbo", "small"]);
 
     assert.match(run("corrupt", "install", "small").error, /checksum/);
     assert.deepEqual(fs.readdirSync(path.dirname(file)), ["ggml-base.bin"]);

@@ -4,7 +4,7 @@
 
 ### Added
 
-- `grabit models install <name>` downloads a whisper.cpp model into the shared folder, resuming interrupted downloads and checking the published checksum. `grabit models list` shows what's installed and which one is used. Errors about a missing model now point here.
+- `grabit models install <name>` downloads a whisper.cpp model into the shared folder, resuming interrupted downloads and checking the published checksum. `grabit models list` shows what's installed, which one is used and which recommended models you could add. Errors about a missing model now point here.
 - `--info` reports the title, duration, size and caption languages of a link or file without saving anything.
 - `--json` reports `width` and `height` for video files, and a `note` when the file being analyzed is a saved clip whose times start at 0.
 - Options also accept `--name=value`, and a mistyped option gets a hint.
