@@ -4,6 +4,7 @@
 
 ### Added
 
+- `grabit models install <name>` downloads a whisper.cpp model into the shared folder, resuming interrupted downloads and checking the published checksum. `grabit models list` shows what's installed and which one is used. Errors about a missing model now point here.
 - `--info` reports the title, duration, size and caption languages of a link or file without saving anything.
 - `--json` reports `width` and `height` for video files, and a `note` when the file being analyzed is a saved clip whose times start at 0.
 - Options also accept `--name=value`, and a mistyped option gets a hint.
@@ -18,7 +19,6 @@
 
 - `--help` no longer prints color codes when its output isn't a terminal.
 - When whisper has no model but the site has captions, the error now offers `--lang` as well as downloading one.
-- The suggested `curl` command for a whisper model now creates the models folder.
 - Failed runs no longer leave their temporary folder behind.
 
 ## 1.0.1 - 2026-12-28
