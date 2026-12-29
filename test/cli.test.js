@@ -679,6 +679,17 @@ test("models install resumes, verifies and lists what grabit will use", () => {
   });
 });
 
+test("--version reports the package version, unless it belongs to yt-dlp", () => {
+  const { version } = require("../package.json");
+  withSandbox(SONG, ({ out, grabit, calls }) => {
+    assert.equal(grabit("-v").stdout, `${version}\n`);
+    assert.deepEqual(JSON.parse(grabit("--version", "--json").stdout), { ok: true, version });
+
+    grabit("https://youtu.be/abc", "-o", out, "--json", "--", "--version");
+    assert.ok(calls()[0].includes("--version"));
+  });
+});
+
 test("local inputs are validated before any work", () => {
   withSandbox({}, ({ out, grabit }) => {
     assert.match(JSON.parse(grabit("/nope/missing.mp4", "-o", out, "--json").stdout).error, /not a URL or an existing file/);

@@ -54,6 +54,7 @@ Options:
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere (implies `--video`)
 - `--sheet` A contact sheet with the time under each still, left to right, top to bottom. Alone, it spreads up to 36 stills over the whole video or `--section`; with `--frames`, it lays all of those out, 36 per sheet
 - `--crop X,Y,W,H` and `--zoom FACTOR` Keep only that area, or enlarge it. With `--frames` or `--sheet` they apply to the stills; without it, `--video` saves a `<name> crop.mp4` copy
+- `-v, --version` Show the installed version
 - `-o, --output` Output directory (default: `~/Downloads`)
 - `--section START-END` Download only that part, cut precisely (`1:30-2:05`, `90-125`, `1:30-` to the end). The range goes into the file name as `(1m30s-2m05s)`, so clips never collide with the full download
 - `--transcript` Save an SRT next to the media: the site's captions in the video's language, else local whisper. When the site doesn't say the language, grabit hears it from the audio first

@@ -6,6 +6,7 @@ const os = require("os");
 const readline = require("readline/promises");
 const { spawnSync } = require("child_process");
 
+const { version } = require("./package.json");
 const { GrabitError } = require("./lib/errors");
 const { formatSize, installModel, listModels } = require("./lib/models");
 const { cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters } = require("./lib/media");
@@ -45,7 +46,7 @@ const DEFAULT_ARGS = {
 };
 
 const VALUE_OPTIONS = ["--output", "--section", "--frames", "--crop", "--zoom", "--lang", "--cookies-from-browser"];
-const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--info", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help"];
+const FLAG_OPTIONS = ["--video", "--mp4", "--transcript", "--captions-only", "--sheet", "--info", "--json", "--playlist", "--no-playlist", "--no-open", "--interactive", "--help", "--version"];
 const CLIP_NAME = / \((\d+h)?\d+m\d\ds-((\d+h)?\d+m\d\ds|end)\)( crop)?$/;
 
 const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,extractor,filepath})j";
@@ -712,6 +713,7 @@ function printHelp() {
       "  --no-open               Don't open the output folder when finished\n" +
       "  -i, --interactive       Start the guided flow\n" +
       "  -h, --help              Show help\n" +
+      "  -v, --version           Show the installed version\n" +
       "  -- ...                  Pass everything after -- to yt-dlp; it wins over grabit's defaults\n" +
       "\n" +
       "Outside a terminal grabit never prompts, opens no folder and shows no progress bar.\n" +
@@ -948,6 +950,11 @@ async function main(argv = process.argv) {
   const ownArgs = argv.slice(2);
   const passthroughStart = ownArgs.indexOf("--");
   jsonMode = (passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart)).includes("--json");
+  const beforePassthrough = passthroughStart === -1 ? ownArgs : ownArgs.slice(0, passthroughStart);
+  if (beforePassthrough.some((arg) => arg === "-v" || arg === "--version")) {
+    process.stdout.write(jsonMode ? `${JSON.stringify({ ok: true, version })}\n` : `${version}\n`);
+    return;
+  }
   if (ownArgs[0] === "models") {
     runModels(ownArgs.slice(1));
     return;
