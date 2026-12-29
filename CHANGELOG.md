@@ -17,6 +17,8 @@
 ### Fixed
 
 - `--help` no longer prints color codes when its output isn't a terminal.
+- When whisper has no model but the site has captions, the error now offers `--lang` as well as downloading one.
+- The suggested `curl` command for a whisper model now creates the models folder.
 - Failed runs no longer leave their temporary folder behind.
 
 ## 1.0.1 - 2026-12-28

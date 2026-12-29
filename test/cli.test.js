@@ -89,7 +89,7 @@ function withSandbox(fake, run) {
             PATH: `${bin}:${process.env.PATH}`,
             FAKE_YTDLP: JSON.stringify(resolve(fake)),
             FAKE_LOG: log,
-            GRABIT_WHISPER_MODEL: model,
+            GRABIT_WHISPER_MODEL: fake.model ? resolve(fake.model) : model,
           },
         }),
     });
@@ -615,6 +615,17 @@ test("a failed run leaves no temporary audio or folders behind", { skip: !hasFfm
       } else {
         process.env.TMPDIR = previous;
       }
+    }
+  });
+});
+
+test("without a whisper model, the error offers the site's languages before a download", { skip: !hasFfmpeg() }, () => {
+  const fake = { meta: { id: "abc", title: "Zoo", subtitles: { en: [{}], de: [{}] } }, media: { to: "$OUT/Zoo.mp3" }, info: { title: "Zoo", duration: 4 }, model: "$DIR/absent.bin" };
+  withSandbox(fake, ({ out, grabit }) => {
+    for (const mode of ["--captions-only", "--transcript"]) {
+      const result = JSON.parse(grabit("https://youtu.be/abc", "-o", out, mode, "--json").stdout);
+      assert.match(result.error, /GRABIT_WHISPER_MODEL points to a missing file/);
+      assert.match(result.hint, /^Pass --lang with one of: en, de .*Or, for whisper: Put a whisper\.cpp model/);
     }
   });
 });

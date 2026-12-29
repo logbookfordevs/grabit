@@ -433,6 +433,23 @@ function downloadCaptions(download, outputDir, work, choice) {
   );
 }
 
+function whisperModelProblem() {
+  try {
+    findWhisperModel();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+// With captions on the site, naming a language needs no model at all.
+function offerSiteCaptions(problem, available, message = problem.message) {
+  if (available.length === 0) {
+    return problem;
+  }
+  return new GrabitError(message, `Pass --lang with one of: ${available.join(", ")} to use the site's captions. Or, for whisper: ${problem.hint}`);
+}
+
 // Hears only the start of what was asked for, into the work folder that is deleted on exit.
 function hearLanguage(download, work) {
   const sample = fs.mkdtempSync(path.join(work, "sample-"));
@@ -508,6 +525,11 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
     const spoken = unstated ? hearLanguage(download, work) : null;
     choice = spoken ? pickCaptions(info, spoken) : null;
     if (!choice) {
+      const problem = unstated ? whisperModelProblem() : null;
+      if (problem) {
+        const message = process.env.GRABIT_WHISPER_MODEL ? problem.message : "no whisper model found to detect the video's language";
+        throw offerSiteCaptions(problem, available, message);
+      }
       throw missingCaptions(available, download.lang);
     }
     choice.detectedBy = "whisper";
@@ -553,7 +575,7 @@ function fetchFromUrl(download, outputDir, work, { quiet, progress }) {
   }
   const label = download.section ? ` ${sectionLabel(download.section)}` : "";
   const stem = files[0] ? stemOf(files[0].file) : path.join(outputDir, `${safeName(info.title || info.id || "captions")}${label}`);
-  return { files, stem, captions: captionsFile ? { ...choice, file: path.join(work, captionsFile) } : null };
+  return { files, stem, available, captions: captionsFile ? { ...choice, file: path.join(work, captionsFile) } : null };
 }
 
 // With --frames or --sheet the crop belongs to the stills, so the video is left as it is.
@@ -598,6 +620,10 @@ function writeTranscript(download, fetched) {
     return { file: target, source: fetched.captions.source, language: fetched.captions.lang, ...detected, cues: cues.length };
   }
 
+  const problem = whisperModelProblem();
+  if (problem) {
+    throw offerSiteCaptions(problem, fetched.available ?? []);
+  }
   const cues = transcribeWithWhisper(fetched.files[0].file, { lang: download.lang, offset });
   fs.writeFileSync(target, formatSrt(cues));
   return { file: target, source: "whisper", language: download.lang || "auto", cues: cues.length };
