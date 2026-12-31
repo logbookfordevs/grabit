@@ -86,7 +86,7 @@ Options:
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere, converting when needed (implies `--video`)
 - `--sheet` A contact sheet with the time under each still, left to right, top to bottom. Alone, it spreads up to 36 stills over the whole video or `--section`; with `--frames`, it lays all of those out, 36 per sheet
 - `--crop X,Y,W,H` and `--zoom FACTOR` Keep only that area (pixels or percentages: `0,75%,100%,25%` is the bottom quarter), or enlarge it. With `--frames` or `--sheet` they apply to the stills; without it, `--video` saves a `<name> crop.mp4` copy
-- `grabit setup` Install what's missing (`yt-dlp`, `ffmpeg`, and if you want, `whisper-cpp` and a model), asking before each one. `--yes` installs what's required without asking, `--yes --all` adds the optional ones, and `--model base` picks the model. Outside a terminal and without `--yes`, it only shows what it would do
+- `grabit setup` Install what's missing (`yt-dlp`, `ffmpeg`, and where the package manager has it, `whisper-cpp`), asking before each one. `--yes` installs what's required without asking, and `--yes --all` adds the optional ones. Outside a terminal and without `--yes`, it only shows what it would do. It doesn't download a whisper model: pick one with `grabit models list` and `grabit models install <name>`
 - `grabit doctor` Check that yt-dlp, ffmpeg and whisper are there, with the command for whatever is missing
 - `grabit update` Update grabit from npm. A source checkout or another package manager gets the command to run instead. yt-dlp is updated separately
 - `-v, --version` Show the installed version

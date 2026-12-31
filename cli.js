@@ -882,7 +882,6 @@ function printHelp() {
       "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
       "       grabit setup       Install what's missing, asking before each one\n" +
       "                          --yes installs what's required without asking; --all adds whisper\n" +
-      "                          and a model; --model NAME picks the model\n" +
       "       grabit doctor      Check yt-dlp, ffmpeg and whisper\n" +
       "       grabit update      Update grabit itself from npm\n" +
       "       grabit models list | install <name>   Whisper models, like large-v3-turbo or base\n" +
@@ -1195,21 +1194,11 @@ async function askToInstall(step) {
 }
 
 async function runSetup(argv) {
-  const usage = "Use `grabit setup [--yes] [--all] [--model NAME] [--json]`.";
-  const options = { yes: false, all: false, model: null };
-  const rest = splitAssignments(argv).flatMap((arg) => (arg.startsWith("--model=") ? ["--model", arg.slice(8)] : [arg]));
-  for (let i = 0; i < rest.length; i += 1) {
-    if (rest[i] === "--yes" || rest[i] === "-y") {
-      options.yes = true;
-    } else if (rest[i] === "--all") {
-      options.all = true;
-    } else if (rest[i] === "--model" && rest[i + 1] && !rest[i + 1].startsWith("-")) {
-      i += 1;
-      options.model = rest[i];
-    } else if (rest[i] !== "--json") {
-      die(usage);
-    }
+  const usage = "Use `grabit setup [--yes] [--all] [--json]`.";
+  if (argv.some((arg) => !["--yes", "-y", "--all", "--json"].includes(arg))) {
+    die(usage);
   }
+  const options = { yes: argv.includes("--yes") || argv.includes("-y"), all: argv.includes("--all") };
   if (options.all && !options.yes) {
     die("--all goes with --yes", 1, usage);
   }
@@ -1219,7 +1208,6 @@ async function runSetup(argv) {
     ...options,
     confirm: asks ? askToInstall : null,
     quiet: jsonMode,
-    showProgress: !jsonMode && Boolean(process.stderr.isTTY),
     announce: jsonMode ? undefined : (message) => process.stderr.write(`${message}\n`),
   });
   const failed = report.steps.some((step) => step.status === "failed");
@@ -1229,8 +1217,9 @@ async function runSetup(argv) {
     process.stdout.write(`${JSON.stringify({ ok: !failed, kind: "setup", ...report })}\n`);
     return;
   }
+  const hint = report.hint ? `${report.hint}\n` : "";
   if (!report.steps.length) {
-    process.stdout.write("Everything is already installed.\n");
+    process.stdout.write(`Everything is already installed.\n${hint}`);
     return;
   }
   const lines = report.steps.map(({ name, command, required, status, error, note }) => {
@@ -1244,7 +1233,7 @@ async function runSetup(argv) {
   if (report.steps.some((step) => step.status === "planned")) {
     process.stdout.write("Nothing was installed. Run grabit setup --yes, or run it in a terminal to choose.\n");
   }
-  process.stdout.write(report.ready ? "Ready.\n" : "Still missing something required; grabit doctor shows what.\n");
+  process.stdout.write(`${report.ready ? "Ready." : "Still missing something required; grabit doctor shows what."}\n${hint}`);
 }
 
 function runUpdate(argv) {

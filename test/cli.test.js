@@ -1082,7 +1082,7 @@ test("setup installs only what was asked, and nothing without a yes", () => {
 
     const yes = run("--yes");
     assert.equal(yes.steps.ffmpeg, "installed");
-    assert.equal(yes.steps["whisper model large-v3-turbo"], "skipped");
+    assert.match(yes.report.hint, /grabit models list/);
     assert.deepEqual(installed(), ["install ffmpeg"]);
   });
 });
