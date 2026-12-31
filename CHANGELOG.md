@@ -2,6 +2,8 @@
 
 ## Next Release
 
+- grabit has a website, at [grabit.logbookfordevs.com](https://grabit.logbookfordevs.com): cut a scene in the browser and copy the command that does the same.
+
 ## 1.3.0 - 2026-12-31
 
 ### Added

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>grabit: grab any part of a video from your terminal</title>
+    <meta name="description" content="Give grabit a link or a file. Get back the audio, an exact clip, the subtitles or still frames. Free and open source, for macOS and Linux." />
+    <link rel="canonical" href="https://grabit.logbookfordevs.com/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#e6b194" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://grabit.logbookfordevs.com/" />
+    <meta property="og:title" content="grabit: grab any part of a video" />
+    <meta property="og:description" content="The audio, an exact clip, the subtitles or still frames, from a link or a file. One command in your terminal." />
+    <meta property="og:image" content="https://grabit.logbookfordevs.com/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A small dragon flying through orange clouds above a strip of film, with the words Grab any part of a video" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" as="image" href="/film/hero/320.webp" fetchpriority="high" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#try">Skip to the demo</a>
+
+    <header class="hero" id="top">
+      <nav class="hero-menu" aria-label="Main">
+        <a class="wordmark" href="#top" rel="home">grabit</a>
+        <a class="wide-only" href="#try">Try it</a>
+        <a class="wide-only" href="#commands">Commands</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/logbookfordevs/grabit">GitHub</a>
+      </nav>
+
+      <h1 class="hero-title">Grab any part of&nbsp;a&nbsp;video</h1>
+      <p class="hero-context">Give grabit a link or a file. Get back the audio, an exact clip, the subtitles or still frames.</p>
+
+      <img class="hero-frame" id="hero-frame" src="/film/hero/320.webp" width="1600" height="682" alt="A small dragon gliding through orange evening clouds, a frame from the film Sintel" />
+
+      <div class="hero-action">
+        <button class="ts-button" type="button" data-copy="npm install -g @logbookfordevs/grabit">Copy install command</button>
+        <code>npm install -g @logbookfordevs/grabit</code>
+      </div>
+
+      <div class="strip" id="strip">
+        <div class="strip-cells" id="strip-cells" aria-hidden="true"></div>
+        <input id="strip-range" type="range" min="0" max="28" step="1" value="11" aria-label="Move through the film" />
+      </div>
+    </header>
+
+    <main>
+      <section class="demo" id="try" aria-labelledby="try-title">
+        <div class="demo-words">
+          <h2 id="try-title">Cut a scene yourself</h2>
+          <p>Drag the two handles, then choose what to keep. This preview runs in your browser. The command below it is the one you would run.</p>
+        </div>
+
+        <div class="demo-stage" id="stage" data-mode="mp4">
+          <video id="scene" src="/film/scene.mp4" poster="/film/scene-poster.webp" width="1280" height="546" preload="metadata" playsinline aria-label="A scene from Sintel: a young woman and an old man talk by a fire in a tent"></video>
+          <canvas id="wave" aria-label="Loudness of the selected sound"></canvas>
+          <pre id="srt" tabindex="0" aria-label="Subtitle file for the selected part"></pre>
+          <div id="stills" role="img" aria-label="One still for each second of the selected part"></div>
+        </div>
+
+        <fieldset class="keep" id="keep">
+          <legend>What to keep</legend>
+          <label><input type="radio" name="keep" value="mp3" /><span class="keep-look"><canvas id="mini-wave" width="240" height="80" aria-hidden="true"></canvas></span><span>Sound</span></label>
+          <label><input type="radio" name="keep" value="mp4" checked /><span class="keep-look"><img src="/film/scene/142.webp" alt="" width="400" height="170" /></span><span>Clip</span></label>
+          <label><input type="radio" name="keep" value="srt" /><span class="keep-look keep-text" id="mini-srt" aria-hidden="true">A dragon.</span><span>Subtitles</span></label>
+          <label><input type="radio" name="keep" value="jpg" /><span class="keep-look keep-sheet" aria-hidden="true"><img src="/film/scene/119.webp" alt="" /><img src="/film/scene/128.webp" alt="" /><img src="/film/scene/135.webp" alt="" /><img src="/film/scene/139.webp" alt="" /></span><span>Stills</span></label>
+        </fieldset>
+
+        <div class="cutter" id="cutter">
+          <div class="cutter-cells" id="cutter-cells" aria-hidden="true"></div>
+          <div class="cutter-out" id="out-left"></div>
+          <div class="cutter-out" id="out-right"></div>
+          <div class="cutter-window" id="window"></div>
+          <div class="cutter-head" id="head"></div>
+          <div class="handle" id="from" role="slider" tabindex="0" aria-label="Start"></div>
+          <div class="handle" id="to" role="slider" tabindex="0" aria-label="End"></div>
+        </div>
+
+        <div class="demo-run">
+          <button class="ts-button" type="button" id="play">Play this part</button>
+          <p class="demo-range"><output id="range-text">2:15 to 2:25</output></p>
+          <div class="command">
+            <code id="demo-command">grabit https://youtu.be/eRsGyueVLvQ --section 2:15-2:25 --mp4</code>
+            <button type="button" class="copy" id="demo-copy">Copy command</button>
+          </div>
+          <p class="demo-file">Saves <span id="demo-file">Sintel - Open Movie by Blender Foundation (2m15s-2m25s).mp4</span></p>
+        </div>
+      </section>
+
+      <section class="clock" aria-labelledby="clock-title">
+        <div class="clock-words">
+          <h2 id="clock-title">2:23 is always 2:23</h2>
+          <p>Take ten seconds from the middle of a film. The subtitles and stills keep the film’s own time, so you can always find the moment again.</p>
+        </div>
+        <img class="clock-still" id="clock-still" src="/film/clock/t000142.958.webp" width="1000" height="426" loading="lazy" alt="The still nearest to the chosen time" />
+        <dl class="clock-read">
+          <div><dt>In the film</dt><dd id="clock-now">2:23.4</dd></div>
+          <div><dt>In the subtitles</dt><dd id="clock-cue">00:02:23,400 --&gt; 00:02:25,000<br />A dragon.</dd></div>
+          <div><dt>In the still’s file name</dt><dd id="clock-file">t000142.958.jpg</dd></div>
+        </dl>
+        <div class="clock-map">
+          <div class="clock-film"><span>0:00</span><i></i><span>14:48</span></div>
+          <svg class="clock-fan" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M152 0H163.3L1000 60H0Z" /></svg>
+          <div class="clock-part" id="clock-part">
+            <div class="clock-stills" id="clock-stills" aria-hidden="true"></div>
+            <div class="clock-cues" id="clock-cues" aria-hidden="true"></div>
+            <div class="clock-line" id="clock-line"></div>
+            <input id="clock-range" type="range" min="135" max="145" step="0.1" value="143.4" aria-label="Time in the film" />
+          </div>
+          <div class="clock-ends" aria-hidden="true"><span>2:15</span><span>2:25</span></div>
+        </div>
+      </section>
+
+      <section class="dive" id="dive" aria-label="Contact sheets">
+        <div class="dive-stage">
+          <figure class="sheet" id="sheet-film"><img src="/film/sheet-film.webp" width="1884" height="2021" loading="lazy" alt="36 stills from the start to the end of Sintel, each with its time" /></figure>
+          <figure class="sheet" id="sheet-fire"><img src="/film/sheet-fire.webp" width="1888" height="2021" loading="lazy" alt="36 stills from four seconds of Sintel: a dragon turns and breathes fire" /></figure>
+          <img class="dive-fire" id="dive-fire" src="/film/fire.webp" width="2048" height="872" loading="lazy" alt="" />
+          <div class="dive-words" id="dive-one">
+            <h2>See the whole film in&nbsp;one&nbsp;image</h2>
+            <p>36 stills, spread from start to end, each with its time.</p>
+            <div class="command"><code>grabit URL --sheet</code><button type="button" class="copy" data-copy="grabit URL --sheet">Copy</button></div>
+          </div>
+          <div class="dive-words" id="dive-two">
+            <h2>Then look closer</h2>
+            <p>The same film from 9:01 to 9:05, at nine stills a second.</p>
+            <div class="command"><code>grabit URL --section 9:01-9:05 --frames 9 --sheet</code><button type="button" class="copy" data-copy="grabit URL --section 9:01-9:05 --frames 9 --sheet">Copy</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="changes" aria-labelledby="changes-title">
+        <h2 id="changes-title">Find where the picture changes</h2>
+        <ol class="shots" id="shots"></ol>
+        <div class="changes-words">
+          <p>43 seconds of film, 11 stills. grabit keeps the first one and the biggest changes, up to 12. Here, each still gets as much room as the time until the next.</p>
+          <p>To watch one small spot, such as a label or a score, add <code>--crop</code>.</p>
+        </div>
+        <div class="command"><code>grabit URL --section 1:44-2:27 --frames changes</code><button type="button" class="copy" data-copy="grabit URL --section 1:44-2:27 --frames changes">Copy</button></div>
+      </section>
+
+      <section class="agents" aria-labelledby="agents-title">
+        <div class="agents-words">
+          <h2 id="agents-title">Let your agent watch it</h2>
+          <p>Coding agents can’t press play. With <code>--json</code>, grabit gives them one answer that lists every file and time. This one is shortened.</p>
+        </div>
+        <pre class="json" tabindex="0" aria-label="The JSON result, shortened"><b>$ grabit URL --section 2:15-2:25 --transcript --frames 1 --sheet --json</b>
+{
+  "ok": true,
+  "kind": "video",
+  <mark>"transcript"</mark>: {
+    "file": "~/Downloads/Sintel … (2m15s-2m25s).srt",
+    "source": "captions", "language": "en", "cues": 3
+  },
+  <mark>"frames"</mark>: {
+    "count": 11, "fps": 1, "first": 135, "last": 144.958
+  },
+  <mark>"sheets"</mark>: [{
+    "file": "~/Downloads/Sintel … (2m15s-2m25s) sheet.jpg",
+    "columns": 2, "rows": 6,
+    "times": [135, 135.958, 136.958, … 144.958]
+  }]
+}</pre>
+        <figure class="agents-sheet">
+          <img src="/film/sheet-agent.webp" width="900" height="1260" loading="lazy" alt="The contact sheet from this command: 11 stills of two people talking, from 2:15 to 2:25" />
+          <figcaption>The sheet your agent can open</figcaption>
+        </figure>
+        <div class="agents-tell">
+          <h3>Add this line to your agent’s instructions</h3>
+          <div class="command"><code>To watch, listen to, transcribe, cut or download video or audio, start with grabit --help.</code><button type="button" class="copy" data-copy="To watch, listen to, transcribe, cut or download video or audio, start with `grabit --help`.">Copy line</button></div>
+          <p>In our own small test, two AI models that had never seen grabit each finished all five video tasks using only its help page.</p>
+        </div>
+      </section>
+
+      <section class="versus" aria-labelledby="versus-title">
+        <h2 id="versus-title">One command does the&nbsp;work of&nbsp;two&nbsp;tools</h2>
+        <div class="versus-ours">
+          <h3>With grabit</h3>
+          <pre tabindex="0">grabit URL --section 1:00-1:10 --sheet</pre>
+        </div>
+        <div class="versus-raw">
+          <h3>With yt-dlp and ffmpeg</h3>
+          <pre tabindex="0">yt-dlp --no-playlist \
+  --download-sections '*60-70' \
+  --force-keyframes-at-cuts \
+  -S vcodec:h264,res:720,acodec:aac \
+  --merge-output-format mp4 \
+  -o '%(title)s.%(ext)s' URL
+
+ffmpeg -i video.mp4 -vf \
+  "fps=3.6,scale=384:-1,tile=6x6,format=yuvj420p" \
+  -frames:v 1 sheet.jpg</pre>
+        </div>
+        <p class="versus-note">Both make a sheet of the same ten seconds. grabit is built on these two tools and adds the time under each still. For anything it doesn’t cover, put yt-dlp’s own options after <code>--</code>.</p>
+      </section>
+
+      <section class="commands" id="commands" aria-labelledby="commands-title">
+        <h2 id="commands-title">Find your command</h2>
+        <ul class="recipes" id="recipes">
+          <li><span>The audio as MP3</span><code>grabit URL</code></li>
+          <li><span>A video that plays anywhere</span><code>grabit URL --mp4</code></li>
+          <li><span>Only 1:30 to 2:05</span><code>grabit URL --section 1:30-2:05</code></li>
+          <li><span>What people say, as subtitles</span><code>grabit URL --transcript</code></li>
+          <li><span>Only the site’s own subtitles</span><code>grabit URL --captions-only</code></li>
+          <li><span>The whole video at a glance</span><code>grabit URL --sheet</code></li>
+          <li><span>When one corner of the screen changes</span><code>grabit clip.mp4 --frames changes --crop 70%,80%,30%,20%</code></li>
+          <li><span>Length, size and languages first</span><code>grabit URL --info</code></li>
+          <li><span>Questions instead of options</span><code>grabit</code></li>
+        </ul>
+      </section>
+
+      <section class="install" id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install it</h2>
+        <ol class="steps">
+          <li>
+            <h3>Get grabit from npm</h3>
+            <div class="command"><code>npm install -g @logbookfordevs/grabit</code><button type="button" class="copy" data-copy="npm install -g @logbookfordevs/grabit">Copy</button></div>
+            <p>You need Node 18 or newer, on macOS or Linux. Windows is untested.</p>
+          </li>
+          <li>
+            <h3>Add what’s missing</h3>
+            <div class="command"><code>grabit setup</code><button type="button" class="copy" data-copy="grabit setup">Copy</button></div>
+            <p>It looks for yt-dlp and ffmpeg and asks before it installs each one. It works with Homebrew, apt, dnf, pacman, zypper and apk.</p>
+          </li>
+          <li>
+            <h3>Grab something</h3>
+            <div class="command"><code>grabit https://youtu.be/eRsGyueVLvQ --sheet</code><button type="button" class="copy" data-copy="grabit https://youtu.be/eRsGyueVLvQ --sheet">Copy</button></div>
+            <p>This makes the sheet of Sintel you saw above.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="answers" aria-labelledby="answers-title">
+        <h2 id="answers-title">Before you start</h2>
+        <dl>
+          <div><dt>Which sites work?</dt><dd>YouTube, X and the other sites that yt-dlp supports. If a video asks you to sign in, <code>--cookies-from-browser chrome</code> uses the login from your browser.</dd></div>
+          <div><dt>Can I use a video I already have?</dt><dd>Yes. Give grabit the file’s path instead of a link. It reads your file and never changes it.</dd></div>
+          <div><dt>Where do the files go?</dt><dd>To your Downloads folder, or anywhere you choose with <code>-o</code>. If another file already has the name, grabit picks a new one.</dd></div>
+          <div><dt>What if the video has no subtitles?</dt><dd>grabit can listen and write them on your computer with whisper.cpp. You install that and a speech model once. The small model is about 150 MB and the most accurate one we suggest is 1.6 GB.</dd></div>
+          <div><dt>What can I download?</dt><dd>Your own videos, openly licensed work like the film on this page, and anything you have permission to use. Check the site’s terms first.</dd></div>
+        </dl>
+      </section>
+
+      <section class="close" aria-labelledby="close-title">
+        <img src="/film/dawn.webp" width="1920" height="818" loading="lazy" alt="Sunrise over a rocky valley with white snowdrops in the foreground" />
+        <div class="close-words">
+          <h2 id="close-title">Take only the part you need</h2>
+          <button class="ts-button" type="button" data-copy="npm install -g @logbookfordevs/grabit">Copy install command</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p class="foot-name">grabit</p>
+      <ul>
+        <li><a href="https://github.com/logbookfordevs/grabit">Source on GitHub</a></li>
+        <li><a href="https://www.npmjs.com/package/@logbookfordevs/grabit">Package on npm</a></li>
+        <li><a href="https://github.com/logbookfordevs/grabit/blob/main/CHANGELOG.md">What’s new</a></li>
+        <li><a href="https://ko-fi.com/logbookfordevs">Support the work</a></li>
+      </ul>
+      <div>
+        <p>Free under the MIT license. Made by <a href="https://www.logbookfordevs.com/">Logbook for Devs</a>.</p>
+        <p>Pictures, sound and subtitles from <a href="https://durian.blender.org/">Sintel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Cut and resized for this page.</p>
+      </div>
+    </footer>
+
+    <p class="sr-only" id="status" role="status"></p>
+  </body>
+</html>
