@@ -10,6 +10,8 @@ const { version } = require("./package.json");
 const { doctor, hasFfmpeg } = require("./lib/doctor");
 const { GrabitError } = require("./lib/errors");
 const { freeName, remember, untouchedSources } = require("./lib/ledger");
+const { onPath } = require("./lib/platform");
+const { setup } = require("./lib/setup");
 const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
 const { clipStart, codecs, cutClip, extractFrames, hasFfprobe, hasVideo, makeSheets, measureDuration, dimensions, overviewFps, pictureFilters, playsAnywhere, tagClip } = require("./lib/media");
@@ -62,7 +64,7 @@ const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,
 const GLOB_CHARACTERS = "[\\[\\]*?]";
 
 const FAILURE_HINTS = [
-  [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp)."],
+  [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp, or yt-dlp -U for the official download)."],
   [/HTTP Error 404|Unable to download webpage/i, "Check the URL; the page wasn't found or couldn't be reached."],
   [/Unsupported URL/i, "The site isn't supported by yt-dlp; check the link points at the media page."],
   [/Requested format is not available/i, "Drop custom -f/-S passthrough options or try without --mp4."],
@@ -427,8 +429,19 @@ function isUrl(value) {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 }
 
+let runtimeArgs;
+
+// YouTube needs a JavaScript runtime, and yt-dlp only looks for deno unless told about another.
+function javascriptRuntime() {
+  runtimeArgs ??=
+    !onPath("deno") && /--js-runtimes/.test(spawnSync("yt-dlp", ["--help"], { encoding: "utf8" }).stdout ?? "")
+      ? ["--js-runtimes", `node:${process.execPath}`]
+      : [];
+  return runtimeArgs;
+}
+
 function runYtDlp(args, { quiet }) {
-  const res = spawnSync("yt-dlp", args, quiet ? { encoding: "utf8", maxBuffer: 64 * 1024 ** 2 } : { stdio: "inherit" });
+  const res = spawnSync("yt-dlp", [...javascriptRuntime(), ...args], quiet ? { encoding: "utf8", maxBuffer: 64 * 1024 ** 2 } : { stdio: "inherit" });
   if (res.status !== 0) {
     if (!quiet) {
       throw new GrabitError("yt-dlp failed (see its error above)", "Run with --json for a summarized error and hint.");
@@ -867,6 +880,8 @@ function printHelp() {
       `${theme.caption("A tiny Logbook-flavored deckhand for yt-dlp.")}\n\n` +
       "Usage: grabit <URL or FILE> [options] [-- YT_DLP_OPTIONS...]\n" +
       "       grabit             Guided flow (in a terminal, when no URL is given)\n" +
+      "       grabit setup       Install what's missing, asking before each one\n" +
+      "                          --yes installs what's required without asking; --all adds whisper\n" +
       "       grabit doctor      Check yt-dlp, ffmpeg and whisper\n" +
       "       grabit update      Update grabit itself from npm\n" +
       "       grabit models list | install <name>   Whisper models, like large-v3-turbo or base\n" +
@@ -1154,7 +1169,71 @@ function runDoctor(argv) {
   const lines = report.checks.map(({ name, found, version, required, fix, for: use }) =>
     found ? `ok       ${name} ${version ?? ""}` : `${required ? "missing " : "optional"} ${name} (for ${use}): ${fix}`
   );
-  process.stdout.write(`${lines.join("\n")}\n${report.ready ? "Ready." : "Install what's missing, then run grabit doctor again."}\n`);
+  process.stdout.write(`${lines.join("\n")}\n${report.ready ? "Ready." : "Run grabit setup to install what's missing."}\n`);
+}
+
+async function askToInstall(step) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const hint = step.required ? "Y/n" : "y/N";
+  const kind = step.required ? "required" : "optional";
+  process.stdout.write(`\n${theme.title(step.name)} ${theme.caption(`(${kind}, for ${step.for})`)}\n`);
+  try {
+    while (true) {
+      const answer = (await rl.question(formatPrompt(`Run ${step.command}?`, hint))).trim().toLowerCase();
+      if (!answer) {
+        return step.required;
+      }
+      if (["y", "yes", "n", "no"].includes(answer)) {
+        return answer.startsWith("y");
+      }
+      process.stdout.write("Please answer yes or no.\n");
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+async function runSetup(argv) {
+  const usage = "Use `grabit setup [--yes] [--all] [--json]`.";
+  if (argv.some((arg) => !["--yes", "-y", "--all", "--json"].includes(arg))) {
+    die(usage);
+  }
+  const options = { yes: argv.includes("--yes") || argv.includes("-y"), all: argv.includes("--all") };
+  if (options.all && !options.yes) {
+    die("--all goes with --yes", 1, usage);
+  }
+
+  const asks = !options.yes && !jsonMode && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const report = await setup({
+    ...options,
+    confirm: asks ? askToInstall : null,
+    quiet: jsonMode,
+    announce: jsonMode ? undefined : (message) => process.stderr.write(`${message}\n`),
+  });
+  const failed = report.steps.some((step) => step.status === "failed");
+  process.exitCode = report.ready && !failed ? 0 : 1;
+
+  if (jsonMode) {
+    process.stdout.write(`${JSON.stringify({ ok: !failed, kind: "setup", ...report })}\n`);
+    return;
+  }
+  const hint = report.hint ? `${report.hint}\n` : "";
+  if (!report.steps.length) {
+    process.stdout.write(`Everything is already installed.\n${hint}`);
+    return;
+  }
+  const lines = report.steps.map(({ name, command, required, status, error, note }) => {
+    const detail = `${status === "installed" ? "" : `: ${command}`}${error || note ? ` (${error || note})` : ""}`;
+    return `${status.padEnd(9)} ${name}${required ? "" : " (optional)"}${detail}`;
+  });
+  process.stdout.write(`\n${lines.join("\n")}\n`);
+  if (!report.manager && report.steps.some((step) => step.command.startsWith("brew "))) {
+    process.stdout.write("Homebrew wasn't found. Install it from https://brew.sh first.\n");
+  }
+  if (report.steps.some((step) => step.status === "planned")) {
+    process.stdout.write("Nothing was installed. Run grabit setup --yes, or run it in a terminal to choose.\n");
+  }
+  process.stdout.write(`${report.ready ? "Ready." : "Still missing something required; grabit doctor shows what."}\n${hint}`);
 }
 
 function runUpdate(argv) {
@@ -1193,6 +1272,10 @@ async function main(argv = process.argv) {
   }
   if (ownArgs[0] === "doctor") {
     runDoctor(ownArgs.slice(1));
+    return;
+  }
+  if (ownArgs[0] === "setup") {
+    await runSetup(ownArgs.slice(1));
     return;
   }
   if (ownArgs[0] === "update") {

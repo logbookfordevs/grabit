@@ -2,6 +2,13 @@
 
 ## Next Release
 
+## 1.3.0 - 2026-12-31
+
+### Added
+
+- `grabit setup` installs what's missing (`yt-dlp`, `ffmpeg`, and optionally `whisper-cpp`) asking before each one, with Homebrew or on Linux with apt, dnf, pacman, zypper or apk. `--yes` installs what's required without asking, `--all` adds the optional ones. Whisper models stay your choice: it points you to `grabit models list`.
+- Linux support: cuts and `--mp4` work with the ffmpeg of Fedora and openSUSE, which has no libx264, and without deno yt-dlp uses Node for YouTube.
+
 ### Changed
 
 - `grabit update` says to try again in a few minutes when a version was just released and npm can't deliver it yet.

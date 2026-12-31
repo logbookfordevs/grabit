@@ -13,7 +13,7 @@ const CLI = path.join(__dirname, "..", "cli.js");
 const FAKE_YTDLP = `#!/usr/bin/env node
 const fs = require("fs");
 const argv = process.argv.slice(2);
-if (argv[0] === "--version") process.exit(0);
+if (argv[0] === "--version" || argv[0] === "--help") process.exit(0);
 const cfg = JSON.parse(process.env.FAKE_YTDLP || "{}");
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + "\\n");
 if (cfg.stderr) process.stderr.write(cfg.stderr);
@@ -769,6 +769,7 @@ function onlyOnPath(dir, ...argv) {
 
 test("without ffmpeg, a video download warns and doctor says what to install", () => {
   withSandbox({}, ({ dir, out }) => {
+    fs.writeFileSync(path.join(dir, "bin", "brew"), "#!/bin/sh\n", { mode: 0o755 });
     const saved = JSON.parse(onlyOnPath(dir, "https://youtu.be/abc", "-o", out, "--video").stdout);
     assert.equal(saved.ok, true);
     assert.match(saved.warning, /ffmpeg not found/);
@@ -1056,5 +1057,55 @@ test("--frames changes finds when a small spot changes", { skip: !hasFfmpeg() },
     assert.deepEqual(look("--crop", "80%,80%,20%,20%").frames.times, [0, 2.4]);
     assert.deepEqual(look("--section", "2-4").sheets[0].times, [2, 2.4]);
     assert.deepEqual(look("--section", "3-4").frames.times, [3]);
+  });
+});
+
+test("setup installs only what was asked, and nothing without a yes", () => {
+  withSandbox({}, ({ dir }) => {
+    const run = (...argv) => {
+      const res = onlyOnPath(dir, "setup", "--json", ...argv);
+      const report = JSON.parse(res.stdout);
+      return { status: res.status, report, steps: Object.fromEntries(report.steps.map((step) => [step.name, step.status])) };
+    };
+    onlyOnPath(dir, "--version");
+    const log = path.join(dir, "brew.log");
+    const installed = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []);
+
+    const bare = run("--yes");
+    assert.equal(bare.report.manager, null);
+    assert.equal(bare.steps.ffmpeg, "manual");
+    assert.equal(bare.status, 1);
+
+    fs.writeFileSync(path.join(dir, "bin", "brew"), `#!/bin/sh\n[ "$1" = --version ] || echo "$*" >> "${log}"\n`, { mode: 0o755 });
+    assert.equal(run().steps.ffmpeg, "planned");
+    assert.deepEqual(installed(), []);
+
+    const yes = run("--yes");
+    assert.equal(yes.steps.ffmpeg, "installed");
+    assert.match(yes.report.hint, /grabit models list/);
+    assert.deepEqual(installed(), ["install ffmpeg"]);
+  });
+});
+
+test("on apt, setup installs ffmpeg with it and leaves whisper to the user", () => {
+  withSandbox({}, ({ dir }) => {
+    fs.writeFileSync(path.join(dir, "bin", "apt-get"), "#!/bin/sh\n", { mode: 0o755 });
+    fs.rmSync(path.join(dir, "bin", "whisper-cli"));
+    const report = JSON.parse(onlyOnPath(dir, "setup").stdout);
+    const byName = Object.fromEntries(report.steps.map((step) => [step.name, step]));
+
+    assert.equal(report.manager, "apt");
+    assert.match(byName.ffmpeg.command, /apt-get install -y ffmpeg$/);
+    assert.equal(byName.ffmpeg.status, "planned");
+    assert.equal(byName["whisper-cpp"].status, "manual");
+  });
+});
+
+test("without deno, yt-dlp is told to run YouTube's JavaScript with node", () => {
+  withSandbox({}, ({ dir, out }) => {
+    const log = path.join(dir, "args.log");
+    fs.writeFileSync(path.join(dir, "bin", "yt-dlp"), `#!/bin/sh\nif [ "$1" = --help ]; then echo --js-runtimes; else echo "$*" >> "${log}"; fi\n`, { mode: 0o755 });
+    onlyOnPath(dir, "https://youtu.be/abc", "-o", out);
+    assert.match(fs.readFileSync(log, "utf8"), /^--js-runtimes node:.*youtu\.be\/abc/m);
   });
 });
