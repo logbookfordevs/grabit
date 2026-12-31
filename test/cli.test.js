@@ -1058,3 +1058,30 @@ test("--frames changes finds when a small spot changes", { skip: !hasFfmpeg() },
     assert.deepEqual(look("--section", "3-4").frames.times, [3]);
   });
 });
+
+test("setup installs only what was asked, and nothing without a yes", () => {
+  withSandbox({}, ({ dir }) => {
+    const run = (...argv) => {
+      const res = onlyOnPath(dir, "setup", "--json", ...argv);
+      const report = JSON.parse(res.stdout);
+      return { status: res.status, report, steps: Object.fromEntries(report.steps.map((step) => [step.name, step.status])) };
+    };
+    onlyOnPath(dir, "--version");
+    const log = path.join(dir, "brew.log");
+    const installed = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []);
+
+    const bare = run("--yes");
+    assert.equal(bare.report.brew, false);
+    assert.equal(bare.steps.ffmpeg, "manual");
+    assert.equal(bare.status, 1);
+
+    fs.writeFileSync(path.join(dir, "bin", "brew"), `#!/bin/sh\n[ "$1" = --version ] || echo "$*" >> "${log}"\n`, { mode: 0o755 });
+    assert.equal(run().steps.ffmpeg, "planned");
+    assert.deepEqual(installed(), []);
+
+    const yes = run("--yes");
+    assert.equal(yes.steps.ffmpeg, "installed");
+    assert.equal(yes.steps["whisper model large-v3-turbo"], "skipped");
+    assert.deepEqual(installed(), ["install ffmpeg"]);
+  });
+});

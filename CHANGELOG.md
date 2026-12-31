@@ -2,6 +2,10 @@
 
 ## Next Release
 
+### Added
+
+- `grabit setup` installs what's missing (`yt-dlp`, `ffmpeg`, and optionally `whisper-cpp` and a model) with Homebrew, asking before each one. `--yes` installs what's required without asking, `--all` adds the optional ones.
+
 ### Changed
 
 - `grabit update` says to try again in a few minutes when a version was just released and npm can't deliver it yet.
