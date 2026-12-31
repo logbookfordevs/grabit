@@ -40,6 +40,12 @@ grabit "https://www.youtube.com/watch?v=aqz-KE-bpKQ" --sheet --section 1:00-2:55
 - `ffmpeg` on PATH (required for audio extraction, merging video and audio, sections and frames)
 - For `--transcript` without site captions: `whisper-cli` (`brew install whisper-cpp`) and a model: `grabit models install large-v3-turbo` (about 1.6 GB; `base` is about 150 MB). Models go in `~/.local/share/whisper/models`, shared with other whisper.cpp tools; grabit uses the largest one there, or the one in `GRABIT_WHISPER_MODEL`. `grabit models list` shows them, plus the recommended ones you could install. Any other model in the whisper.cpp repository works by name.
 
+`grabit setup` installs the tools with Homebrew, or on Linux with `apt`, `dnf`,
+`pacman`, `zypper` or `apk`. On Debian and Ubuntu it downloads the official
+`yt-dlp` to `~/.local/bin`, since the packaged one is too old for most sites.
+Outside Homebrew and Alpine, install [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+yourself if you want local transcripts.
+
 ## Install
 
 ```bash
@@ -57,7 +63,7 @@ grabit "URL" --video -o .       # Save to the current directory instead
 ```
 
 Downloads save to `~/Downloads` by default. Use `-o` to choose another
-directory. Tested on macOS; Linux should work, Windows is untested.
+directory. Works on macOS and Linux; Windows is untested.
 
 ### From source
 
@@ -80,7 +86,7 @@ Options:
 - `--mp4` Video as H.264/AAC MP4 that plays anywhere, converting when needed (implies `--video`)
 - `--sheet` A contact sheet with the time under each still, left to right, top to bottom. Alone, it spreads up to 36 stills over the whole video or `--section`; with `--frames`, it lays all of those out, 36 per sheet
 - `--crop X,Y,W,H` and `--zoom FACTOR` Keep only that area (pixels or percentages: `0,75%,100%,25%` is the bottom quarter), or enlarge it. With `--frames` or `--sheet` they apply to the stills; without it, `--video` saves a `<name> crop.mp4` copy
-- `grabit setup` Install what's missing with Homebrew (`yt-dlp`, `ffmpeg`, and if you want, `whisper-cpp` and a model), asking before each one. `--yes` installs what's required without asking, `--yes --all` adds the optional ones, and `--model base` picks the model. Outside a terminal and without `--yes`, it only shows what it would do
+- `grabit setup` Install what's missing (`yt-dlp`, `ffmpeg`, and if you want, `whisper-cpp` and a model), asking before each one. `--yes` installs what's required without asking, `--yes --all` adds the optional ones, and `--model base` picks the model. Outside a terminal and without `--yes`, it only shows what it would do
 - `grabit doctor` Check that yt-dlp, ffmpeg and whisper are there, with the command for whatever is missing
 - `grabit update` Update grabit from npm. A source checkout or another package manager gets the command to run instead. yt-dlp is updated separately
 - `-v, --version` Show the installed version

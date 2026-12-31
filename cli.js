@@ -10,6 +10,7 @@ const { version } = require("./package.json");
 const { doctor, hasFfmpeg } = require("./lib/doctor");
 const { GrabitError } = require("./lib/errors");
 const { freeName, remember, untouchedSources } = require("./lib/ledger");
+const { onPath } = require("./lib/platform");
 const { setup } = require("./lib/setup");
 const { update } = require("./lib/update");
 const { formatSize, installModel, listModels } = require("./lib/models");
@@ -63,7 +64,7 @@ const RESULT_TEMPLATE = "after_move:%(.{id,fulltitle,title,duration,webpage_url,
 const GLOB_CHARACTERS = "[\\[\\]*?]";
 
 const FAILURE_HINTS = [
-  [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp)."],
+  [/HTTP Error 403|Sign in to confirm|login required|cookies/i, "Retry with --cookies-from-browser chrome; if it persists, update yt-dlp (brew upgrade yt-dlp, or yt-dlp -U for the official download)."],
   [/HTTP Error 404|Unable to download webpage/i, "Check the URL; the page wasn't found or couldn't be reached."],
   [/Unsupported URL/i, "The site isn't supported by yt-dlp; check the link points at the media page."],
   [/Requested format is not available/i, "Drop custom -f/-S passthrough options or try without --mp4."],
@@ -428,8 +429,19 @@ function isUrl(value) {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 }
 
+let runtimeArgs;
+
+// YouTube needs a JavaScript runtime, and yt-dlp only looks for deno unless told about another.
+function javascriptRuntime() {
+  runtimeArgs ??=
+    !onPath("deno") && /--js-runtimes/.test(spawnSync("yt-dlp", ["--help"], { encoding: "utf8" }).stdout ?? "")
+      ? ["--js-runtimes", `node:${process.execPath}`]
+      : [];
+  return runtimeArgs;
+}
+
 function runYtDlp(args, { quiet }) {
-  const res = spawnSync("yt-dlp", args, quiet ? { encoding: "utf8", maxBuffer: 64 * 1024 ** 2 } : { stdio: "inherit" });
+  const res = spawnSync("yt-dlp", [...javascriptRuntime(), ...args], quiet ? { encoding: "utf8", maxBuffer: 64 * 1024 ** 2 } : { stdio: "inherit" });
   if (res.status !== 0) {
     if (!quiet) {
       throw new GrabitError("yt-dlp failed (see its error above)", "Run with --json for a summarized error and hint.");
@@ -1221,13 +1233,13 @@ async function runSetup(argv) {
     process.stdout.write("Everything is already installed.\n");
     return;
   }
-  const lines = report.steps.map(({ name, command, required, status, error }) => {
-    const detail = status === "installed" ? "" : `: ${command}${error ? ` (${error})` : ""}`;
+  const lines = report.steps.map(({ name, command, required, status, error, note }) => {
+    const detail = `${status === "installed" ? "" : `: ${command}`}${error || note ? ` (${error || note})` : ""}`;
     return `${status.padEnd(9)} ${name}${required ? "" : " (optional)"}${detail}`;
   });
   process.stdout.write(`\n${lines.join("\n")}\n`);
-  if (!report.brew && report.steps.some((step) => step.command.startsWith("brew "))) {
-    process.stdout.write("Homebrew wasn't found. Install it from https://brew.sh, or install these with your package manager.\n");
+  if (!report.manager && report.steps.some((step) => step.command.startsWith("brew "))) {
+    process.stdout.write("Homebrew wasn't found. Install it from https://brew.sh first.\n");
   }
   if (report.steps.some((step) => step.status === "planned")) {
     process.stdout.write("Nothing was installed. Run grabit setup --yes, or run it in a terminal to choose.\n");

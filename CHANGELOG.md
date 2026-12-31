@@ -4,7 +4,8 @@
 
 ### Added
 
-- `grabit setup` installs what's missing (`yt-dlp`, `ffmpeg`, and optionally `whisper-cpp` and a model) with Homebrew, asking before each one. `--yes` installs what's required without asking, `--all` adds the optional ones.
+- `grabit setup` installs what's missing (`yt-dlp`, `ffmpeg`, and optionally `whisper-cpp` and a model) asking before each one, with Homebrew or on Linux with apt, dnf, pacman, zypper or apk. `--yes` installs what's required without asking, `--all` adds the optional ones.
+- Linux support: cuts and `--mp4` work with the ffmpeg of Fedora and openSUSE, which has no libx264, and without deno yt-dlp uses Node for YouTube.
 
 ### Changed
 
