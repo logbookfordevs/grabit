@@ -2,6 +2,8 @@
 
 ## Next Release
 
+## 1.3.0 - 2026-12-31
+
 ### Added
 
 - `grabit setup` installs what's missing (`yt-dlp`, `ffmpeg`, and optionally `whisper-cpp`) asking before each one, with Homebrew or on Linux with apt, dnf, pacman, zypper or apk. `--yes` installs what's required without asking, `--all` adds the optional ones. Whisper models stay your choice: it points you to `grabit models list`.
