@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-labelledby="title desc">
-  <title id="title">grabit — Links in. Files out.</title>
-  <desc id="desc">A small ferry carries MP3 and video files across a nautical chart to Downloads. One file says, “I used to be a URL.”</desc>
+  <title id="title">grabit — Links in. Just the part you need out.</title>
+  <desc id="desc">A small ferry carries an MP3, a video, subtitles and a contact sheet, all cut from one section of a timeline. The MP3 says, “I used to be a URL.”</desc>
   <defs>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
       <path d="M40 0H0V40" fill="none" stroke="#aa927d" stroke-opacity=".18"/>
@@ -15,56 +15,76 @@
   <path d="M620 18V422" stroke="#aa927d" stroke-dasharray="3 8"/>
 
   <g font-family="Poppins, Avenir Next, Segoe UI, sans-serif">
-    <g fill="#715b4d" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="13" letter-spacing="2">
-      <text x="58" y="65">LOGBOOK FOR DEVS / SMALL TOOLS</text>
-      <text x="662" y="65">THE FILE FERRY</text>
-    </g>
-    <circle cx="1209" cy="59" r="5" fill="#b88a3d"/>
-    <text x="54" y="167" fill="#173234" font-size="88" font-weight="800" letter-spacing="-5">grabit<tspan fill="#a94b32">.</tspan></text>
-    <text x="58" y="222" fill="#261b16" font-size="34" font-weight="600" letter-spacing="-1">Links in. Files out.</text>
-    <text x="58" y="262" fill="#715b4d" font-family="Literata, Georgia, serif" font-size="21">Give your favorite tabs a life offline.</text>
+    <text x="58" y="65" fill="#715b4d" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="13" letter-spacing="2">LOGBOOK FOR DEVS / SMALL TOOLS</text>
+    <text x="54" y="160" fill="#173234" font-size="88" font-weight="800" letter-spacing="-5">grabit<tspan fill="#a94b32">.</tspan></text>
+    <text x="58" y="212" fill="#261b16" font-size="32" font-weight="600" letter-spacing="-1">Links or files in.</text>
+    <text x="58" y="250" fill="#261b16" font-size="32" font-weight="600" letter-spacing="-1">Just the part you need out.</text>
+    <text x="58" y="290" fill="#715b4d" font-family="Literata, Georgia, serif" font-size="21">For people and their agents.</text>
+    <rect x="58" y="318" width="536" height="56" rx="8" fill="#173234"/>
+    <text x="78" y="352" fill="#f4efde" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="18"><tspan fill="#b88a3d">$ </tspan>grabit URL --section 1:30-2:05 --transcript</text>
+    <text x="58" y="401" fill="#715b4d" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="13" letter-spacing="1">MP3 · VIDEO · CLIPS · TRANSCRIPTS · FRAMES · JSON</text>
 
-    <rect x="58" y="295" width="505" height="56" rx="8" fill="#173234"/>
-    <text x="80" y="330" fill="#f4efde" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="19"><tspan fill="#b88a3d">$ </tspan>grabit &quot;URL&quot; --video</text>
-    <text x="58" y="386" fill="#715b4d" font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="13" letter-spacing="1">AUDIO + VIDEO  /  DESTINATION: ~/Downloads</text>
-
-    <path d="M675 302C718 276 762 323 807 304S905 279 957 301S1068 329 1130 299S1200 291 1232 305V403H654V324Z" fill="#173234"/>
-    <path d="M675 302C718 276 762 323 807 304S905 279 957 301S1068 329 1130 299S1200 291 1232 305" fill="none" stroke="#3f8580" stroke-width="3"/>
-    <rect x="662" y="326" width="565" height="65" fill="url(#waves)"/>
-
-    <g transform="translate(735 164) rotate(-8)">
-      <path d="M0 0H67L87 20V109H0Z" fill="#eee3d4" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M67 0V20H87" fill="none" stroke="#173234" stroke-width="2"/>
-      <text x="16" y="42" fill="#173234" font-family="IBM Plex Mono, Menlo, monospace" font-size="19" font-weight="700">MP3</text>
-      <circle cx="27" cy="63" r="3" fill="#261b16"/>
-      <circle cx="55" cy="63" r="3" fill="#261b16"/>
-      <path d="M31 76Q41 87 51 76" fill="none" stroke="#261b16" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
-    <g transform="translate(861 167) rotate(8)">
-      <path d="M0 0H65L85 20V111H0Z" fill="#eee3d4" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M65 0V20H85" fill="none" stroke="#173234" stroke-width="2"/>
-      <rect x="19" y="29" width="47" height="31" rx="5" fill="#173f5f"/>
-      <path d="M38 36L51 44L38 52Z" fill="#f4efde"/>
-      <path d="M23 78Q28 70 33 78M51 78Q56 70 61 78M35 88Q42 96 49 88" fill="none" stroke="#261b16" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- timeline with the selected section -->
+    <g font-family="IBM Plex Mono, Menlo, Consolas, monospace" font-size="14">
+      <rect x="668" y="54" width="548" height="10" rx="5" fill="#aa927d" fill-opacity=".45"/>
+      <rect x="810" y="50" width="164" height="18" rx="4" fill="#a94b32"/>
+      <path d="M810 42V76M974 42V76" stroke="#173234" stroke-width="3" stroke-linecap="round"/>
+      <text x="810" y="96" text-anchor="middle" fill="#173234" font-weight="700">1:30</text>
+      <text x="974" y="96" text-anchor="middle" fill="#173234" font-weight="700">2:05</text>
+      <text x="668" y="96" fill="#715b4d">0:00</text>
+      <text x="1216" y="96" text-anchor="end" fill="#715b4d">12:40</text>
     </g>
 
-    <path d="M784 103H1037Q1047 103 1047 113V141Q1047 151 1037 151H834L814 169L819 151H784Q774 151 774 141V113Q774 103 784 103Z" fill="#eee3d4" stroke="#aa927d" stroke-width="1.5"/>
-    <text x="796" y="134" fill="#261b16" font-family="Literata, Georgia, serif" font-size="21" font-style="italic">“I used to be a URL.”</text>
+    <!-- speech bubble -->
+    <path d="M674 116H901Q911 116 911 126V150Q911 160 901 160H730L712 177L714 160H674Q664 160 664 150V126Q664 116 674 116Z" fill="#eee3d4" stroke="#aa927d" stroke-width="1.5"/>
+    <text x="682" y="145" fill="#261b16" font-family="Literata, Georgia, serif" font-size="20" font-style="italic">“I used to be a URL.”</text>
 
-    <path d="M698 255H782L803 274H979L956 313Q951 320 941 320H742Q731 320 725 310Z" fill="#a94b32" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M715 274H977" stroke="#e4d8c7" stroke-width="3"/>
-    <text x="775" y="302" fill="#f4efde" font-family="IBM Plex Mono, Menlo, monospace" font-size="15" letter-spacing="2">LOCAL DELIVERY</text>
-    <circle cx="746" cy="294" r="7" fill="#b88a3d" stroke="#173234" stroke-width="2"/>
-    <circle cx="938" cy="294" r="7" fill="#b88a3d" stroke="#173234" stroke-width="2"/>
+    <path d="M640 318C690 292 740 338 800 320S905 296 960 317S1070 344 1132 316S1205 307 1244 320V410Q1244 420 1234 420H640Z" fill="#173234"/>
+    <path d="M640 318C690 292 740 338 800 320S905 296 960 317S1070 344 1132 316S1205 307 1244 320" fill="none" stroke="#3f8580" stroke-width="3"/>
+    <rect x="646" y="340" width="590" height="70" fill="url(#waves)"/>
 
-    <path d="M1008 271C1065 276 1065 220 1114 221" fill="none" stroke="#3f8580" stroke-width="2" stroke-dasharray="5 7"/>
-    <path d="M1106 215L1115 221L1106 227" fill="none" stroke="#3f8580" stroke-width="2" stroke-linecap="round"/>
-    <g transform="translate(1129 183)">
-      <path d="M0 0H29L38 10H78V70H0Z" fill="#b88a3d" stroke="#173234" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M0 23H78V70H0Z" fill="#eee3d4" stroke="#173234" stroke-width="2"/>
-      <path d="M39 33V55M30 47L39 56L48 47" fill="none" stroke="#173234" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- MP3 -->
+    <g transform="translate(682 186) rotate(-7)">
+      <path d="M0 0H68L88 20V112H0Z" fill="#eee3d4" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M68 0V20H88" fill="none" stroke="#173234" stroke-width="2"/>
+      <text x="16" y="40" fill="#173234" font-family="IBM Plex Mono, Menlo, monospace" font-size="19" font-weight="700">MP3</text>
+      <circle cx="28" cy="62" r="3.5" fill="#261b16"/>
+      <circle cx="58" cy="62" r="3.5" fill="#261b16"/>
+      <path d="M32 75Q43 87 54 75" fill="none" stroke="#261b16" stroke-width="2.5" stroke-linecap="round"/>
     </g>
-    <text x="1132" y="276" fill="#715b4d" font-family="IBM Plex Mono, Menlo, monospace" font-size="13">~/Downloads</text>
-    <text x="694" y="378" fill="#f4efde" font-family="IBM Plex Mono, Menlo, monospace" font-size="13" letter-spacing="1">LESS BUFFERING. MORE KEEPING.</text>
+    <!-- MP4 -->
+    <g transform="translate(800 187) rotate(4)">
+      <path d="M0 0H68L88 20V112H0Z" fill="#eee3d4" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M68 0V20H88" fill="none" stroke="#173234" stroke-width="2"/>
+      <rect x="18" y="16" width="52" height="34" rx="5" fill="#173f5f"/>
+      <path d="M38 24L53 33L38 42Z" fill="#f4efde"/>
+      <path d="M22 66Q28 58 34 66M54 66Q60 58 66 66M34 75Q44 85 54 75" fill="none" stroke="#261b16" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <!-- SRT -->
+    <g transform="translate(920 184) rotate(-3)">
+      <path d="M0 0H68L88 20V112H0Z" fill="#eee3d4" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M68 0V20H88" fill="none" stroke="#173234" stroke-width="2"/>
+      <text x="16" y="40" fill="#173234" font-family="IBM Plex Mono, Menlo, monospace" font-size="19" font-weight="700">SRT</text>
+      <path d="M16 57H72M16 70H60M16 83H68" stroke="#3f8580" stroke-width="5" stroke-linecap="round"/>
+    </g>
+    <!-- contact sheet -->
+    <g transform="translate(1038 188) rotate(7)">
+      <rect width="92" height="108" rx="3" fill="#eee3d4" stroke="#173234" stroke-width="3"/>
+      <g fill="#3f8580">
+        <rect x="10" y="11" width="33" height="23"/><rect x="49" y="11" width="33" height="23" fill="#b88a3d"/>
+        <rect x="10" y="43" width="33" height="23" fill="#a94b32"/><rect x="49" y="43" width="33" height="23"/>
+        <rect x="10" y="75" width="33" height="23" fill="#173f5f"/><rect x="49" y="75" width="33" height="23" fill="#a94b32"/>
+      </g>
+    </g>
+
+    <!-- hull -->
+    <path d="M662 282H1152L1190 306L1163 346Q1158 353 1148 353H704Q693 353 687 343Z" fill="#a94b32" stroke="#173234" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M680 301H1180" stroke="#e4d8c7" stroke-width="3"/>
+    <text x="922" y="333" text-anchor="middle" fill="#f4efde" font-family="IBM Plex Mono, Menlo, monospace" font-size="15" letter-spacing="3">LOCAL DELIVERY</text>
+    <circle cx="718" cy="326" r="7" fill="#b88a3d" stroke="#173234" stroke-width="2"/>
+    <circle cx="1136" cy="326" r="7" fill="#b88a3d" stroke="#173234" stroke-width="2"/>
+
+    <text x="668" y="396" fill="#f4efde" font-family="IBM Plex Mono, Menlo, monospace" font-size="13" letter-spacing="1">LESS BUFFERING. MORE KEEPING.</text>
+    <text x="1216" y="396" text-anchor="end" fill="#b88a3d" font-family="IBM Plex Mono, Menlo, monospace" font-size="13">→ ~/Downloads</text>
   </g>
 </svg>

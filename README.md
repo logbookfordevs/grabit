@@ -1,11 +1,37 @@
-![grabit — Links in. Files out. A file ferry delivers audio and video to Downloads; an MP3 passenger says, “I used to be a URL.”](assets/readme-banner.svg)
+![grabit — Links or files in, just the part you need out. A file ferry carries an MP3, a video, subtitles and a contact sheet; the MP3 says, “I used to be a URL.”](assets/readme-banner.svg)
 
 # grabit
 
-Friendly CLI wrapper around `yt-dlp` to extract MP3 or download videos from YouTube, X, and other sites supported by yt-dlp. It can also cut a precise section, save a transcript and pull out stills, from a link or a file already on your Mac, always in the original media's time.
+Get media from a link or a file, for people and their agents: MP3 or video,
+precise sections, transcripts and frames, always timed against the original.
+Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) and `ffmpeg`, for YouTube, X
+and the other sites yt-dlp supports.
 
-Run it with a URL when you already know what you want, or run it with no
-arguments for a guided flow.
+Run it with a link when you know what you want, or with no arguments for a
+guided flow.
+
+| You want | Run |
+| --- | --- |
+| The audio as MP3 | `grabit URL` |
+| The video, playable anywhere | `grabit URL --mp4` |
+| Only 1:30 to 2:05 | `grabit URL --section 1:30-2:05` |
+| What is said, as SRT | `grabit URL --transcript` |
+| Just the site's captions | `grabit URL --captions-only` |
+| A glance at the whole video | `grabit URL --sheet` |
+| Every detail of a moment | `grabit URL --section 3-4 --frames 15 --sheet` |
+| When something on screen changes | `grabit clip.mp4 --frames changes --crop 0,75%,100%,25%` |
+| Details before downloading | `grabit URL --info` |
+| One result a script can read | add `--json` |
+
+### See a video without watching it
+
+```bash
+grabit "https://www.youtube.com/watch?v=aqz-KE-bpKQ" --sheet --section 1:00-2:55 --frames 0.05
+```
+
+![Contact sheet of six stills from Big Buck Bunny, each labeled with its time in the original video](assets/sheet-example.jpg)
+
+<sub>Stills from <a href="https://peach.blender.org/">Big Buck Bunny</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub>
 
 ## Requirements
 
@@ -19,6 +45,7 @@ arguments for a guided flow.
 ```bash
 npm install -g @logbookfordevs/grabit
 brew install yt-dlp ffmpeg        # if you don't have them yet
+grabit doctor                     # checks that everything is in place
 ```
 
 Then:
@@ -168,16 +195,6 @@ The tag starts the Publish workflow: it runs the tests on Linux with ffmpeg,
 checks the tag matches `package.json`, and publishes to npm through trusted
 publishing (no npm token is stored anywhere). Run it by hand from the Actions
 tab for a dry run that publishes nothing.
-
-## Install yt-dlp
-
-macOS (Homebrew):
-
-```
-brew install yt-dlp ffmpeg
-```
-
-If you prefer a standalone binary (no Python), you can download the yt-dlp release binary and put it on PATH.
 
 ## Logbook for Devs
 
