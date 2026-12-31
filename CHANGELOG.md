@@ -5,6 +5,7 @@
 ### Changed
 
 - `grabit update` says to try again in a few minutes when a version was just released and npm can't deliver it yet.
+- Releases reach npm from a job that only publishes: tests and system packages run separately, without permission to publish.
 
 ## 1.2.0 - 2026-12-29
 
