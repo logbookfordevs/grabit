@@ -39,7 +39,7 @@ export const setUpClock = (): void => {
     $("#clock-line").style.insetInlineStart = `${(at - START) * LENGTH}%`;
     $("#clock-now").textContent = clock(at, 1);
     $("#clock-file").textContent = `${stillName(near)}.jpg`;
-    $("#clock-cue").innerText = cue ? `${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text.replace("\n", " ")}` : "Nobody is speaking";
+    $("#clock-cue").innerText = cue ? `${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text.replaceAll("\n", " ")}` : "Nobody is speaking";
     blocks.forEach((block, i) => block.toggleAttribute("data-on", i === index));
     if (!still.src.endsWith(path(near))) still.src = path(near);
   };

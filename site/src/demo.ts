@@ -120,7 +120,7 @@ export const setUpDemo = (): void => {
     $("#range-text").textContent = `${clock(from)} to ${clock(to)}`;
     setCommand($("#demo-command"), command());
     $("#demo-file").textContent = fileText();
-    $("#mini-srt").textContent = cuesBetween(from, to).at(-1)?.text.replace("\n", " ") ?? "No speech";
+    $("#mini-srt").textContent = cuesBetween(from, to).at(-1)?.text.replaceAll("\n", " ") ?? "No speech";
     drawWave($<HTMLCanvasElement>("#mini-wave"), from, to, 24, 0);
     renderResult();
   };
